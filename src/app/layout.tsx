@@ -16,9 +16,6 @@ export const metadata = {
   title: "VISHKARAA | Engineering Digital Growth",
   description:
     "Custom Web & Mobile Applications Built for Growing Businesses.",
-  icons: {
-    icon: "/logo.png",
-  },
 };
 
 export default function RootLayout({
