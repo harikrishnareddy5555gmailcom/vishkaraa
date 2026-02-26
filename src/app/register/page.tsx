@@ -4,6 +4,7 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import InlineMessage from "@/components/InlineMessage";
 
 export default function Register() {
   const router = useRouter();
@@ -17,6 +18,8 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error" | "warning">("success");
 
   const handleChange = (e: any) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -27,7 +30,8 @@ export default function Register() {
     setLoading(true);
 
     if (form.password !== form.confirmPassword) {
-      alert("Passwords do not match");
+      setMessageType("error");
+      setMessage("Passwords do not match");
       setLoading(false);
       return;
     }
@@ -39,7 +43,8 @@ export default function Register() {
       .maybeSingle();
 
     if (existingPhone) {
-      alert("Phone number already registered");
+      setMessageType("error");
+      setMessage("Phone number already registered");
       setLoading(false);
       return;
     }
@@ -56,13 +61,15 @@ export default function Register() {
     }
 
     if (data.user?.identities?.length === 0) {
-      alert("Email already registered");
+      setMessageType("error");
+      setMessage("Email already registered");
       setLoading(false);
       return;
     }
 
     if (!data.user) {
-      alert("Registration failed");
+      setMessageType("error");
+      setMessage("Registration failed");
       setLoading(false);
       return;
     }
@@ -79,13 +86,24 @@ export default function Register() {
 
       if (profileError) {
         console.error("PROFILE ERROR:", profileError);
-        alert(profileError.message);
+
+        // 🔥 IMPORTANT FIX — delete created auth user
+        await fetch("/api/auth/cleanup-user", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: data.user.id }),
+        });
+        
+
+        setMessageType("error");
+        setMessage("Phone number already registered.");
         setLoading(false);
         return;
       }
     }
 
-    alert("Registration successful!");
+    setMessageType("success");
+    setMessage("Registration successful!");
     router.push("/login");
     setLoading(false);
   };
@@ -354,6 +372,13 @@ export default function Register() {
           <div className="title">CREATE<br /><span>ACCOUNT</span></div>
           <div className="subtitle">Join us and start your digital journey</div>
           <div className="divider" />
+          {message && (
+            <InlineMessage
+              type={messageType}
+              message={message}
+              onClose={() => setMessage("")}
+            />
+          )}
 
           <form onSubmit={handleSubmit}>
             {/* Name + Phone row */}

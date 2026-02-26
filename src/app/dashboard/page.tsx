@@ -197,9 +197,26 @@ export default function Dashboard() {
         .logout-btn:hover { background: rgba(239,68,68,0.2); }
         .notif-btn { position: relative; width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer; }
         .notif-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #f97316; border: 2px solid #020408; }
-        .dash-layout { position: relative; z-index: 1; max-width: 1300px; margin: 0 auto; padding: 36px 32px; display: grid; grid-template-columns: 280px 1fr; gap: 26px; align-items: start; }
-        @media (max-width: 900px) { .dash-layout { grid-template-columns: 1fr; padding: 20px 16px; } .top-nav { padding: 0 16px; } }
-        .sidebar { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 84px; }
+        .dash-layout {position: relative;z-index: 1;max-width: 1300px;margin: 0 auto;padding: 36px 32px;display: grid;grid-template-columns: 280px 1fr;gap: 26px;align-items: start;}
+
+        @media (max-width: 900px) {
+.dash-layout {
+    grid-template-columns: 1fr;
+    padding: 20px 16px;
+  }
+}
+        @media (max-width: 900px) { .dash-layout { grid-template-columns: 1fr; padding: 20px 16px; } .top-nav {
+  padding: 0 32px;
+}
+
+@media (max-width: 900px) {
+  .top-nav {
+    padding: 0 16px;
+  }
+} }
+        .sidebar { display: flex; flex-direction: column; gap: 16px; }
+
+        @media (min-width: 901px) {.sidebar {position: sticky;top: 84px;}}
         .panel { background: linear-gradient(145deg, rgba(13,17,23,0.95), rgba(8,12,18,0.98)); border: 1px solid rgba(245,197,24,0.09); border-radius: 16px; overflow: hidden; }
         .panel-head { padding: 16px 22px 14px; border-bottom: 1px solid rgba(245,197,24,0.06); font-size: 10px; font-weight: 900; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,197,24,0.55); }
         .panel-body { padding: 20px 22px; }
@@ -280,16 +297,20 @@ export default function Dashboard() {
         .empty-title { font-family: 'Bebas Neue', sans-serif; font-size: 32px; color: white; margin-bottom: 8px; }
         .empty-sub { font-size: 14px; color: rgba(255,255,255,0.24); }
         .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(16px); z-index: 200; display: flex; align-items: flex-start; justify-content: center; padding: 24px; animation: fade-in 0.2s ease; overflow-y: auto; }
+        @media (max-width: 600px) {.modal-overlay {padding: 12px;}}
         @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
         .modal-card { background: linear-gradient(145deg, #0d1117, #0a0f18); border: 1px solid rgba(245,197,24,0.15); border-radius: 22px; padding: 36px; width: 100%; max-width: 640px; animation: slide-up 0.28s ease; position: relative; margin: auto; }
+        @media (max-width: 600px) {.modal-card {padding: 20px 16px;border-radius: 16px;}}
         .modal-card::before { content: ''; position: absolute; top: 0; left: 12%; right: 12%; height: 1px; background: linear-gradient(90deg, transparent, rgba(245,197,24,0.4), transparent); }
         @keyframes slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
         .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
         .modal-title { font-family: 'Bebas Neue', sans-serif; font-size: 34px; color: white; }
+        @media (max-width: 600px) {.modal-title {font-size: 26px;}}
         .modal-title span { color: #f5c518; }
         .close-btn { width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.4); font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
         .close-btn:hover { background: rgba(239,68,68,0.1); color: #f87171; }
         .proj-modal-tabs { display: flex; gap: 4px; margin-bottom: 24px; flex-wrap: wrap; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: 10px; padding: 4px; }
+        @media (max-width: 600px) {.proj-modal-tabs {flex-wrap: nowrap;overflow-x: auto;}.ptab {font-size: 10px;padding: 8px 12px;}}
         .ptab { flex: 1; min-width: 70px; padding: 8px 10px; border-radius: 7px; border: none; background: none; color: rgba(255,255,255,0.3); font-family: 'Outfit', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; cursor: pointer; transition: all 0.2s; white-space: nowrap; text-align: center; }
         .ptab.active { background: rgba(245,197,24,0.12); color: #f5c518; border: 1px solid rgba(245,197,24,0.2); }
         .totals-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-bottom: 20px; }
@@ -324,7 +345,11 @@ export default function Dashboard() {
         .msg-sender { font-size: 9px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 4px; }
         .msg-time { font-size: 10px; color: rgba(255,255,255,0.2); margin-top: 4px; }
         .msg-new-badge { font-size: 9px; background: rgba(249,115,22,0.2); color: #f97316; padding: 2px 6px; border-radius: 4px; font-weight: 800; margin-left: 6px; }
-        .msg-input-row { display: flex; gap: 8px; }
+        .msg-input-row {display: flex;gap: 8px;}
+
+        @media (max-width: 480px) {.msg-input-row {flex-direction: column;}
+
+        .msg-send-btn {width: 100%;}}
         .msg-input { flex: 1; padding: 11px 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(245,197,24,0.12); border-radius: 8px; color: white; font-family: 'Outfit', sans-serif; font-size: 13px; outline: none; transition: all 0.3s; }
         .msg-input:focus { border-color: rgba(245,197,24,0.35); }
         .msg-input::placeholder { color: rgba(255,255,255,0.2); }
@@ -601,7 +626,7 @@ export default function Dashboard() {
                   </div>
                   <div className="prog-track" style={{ height: 10 }}><div className="prog-fill" style={{ width: `${selectedProject.progress || 0}%` }} /></div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div style={{display: "grid",gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",gap: 10}}>
                   {[
                     { label: "Status", val: (() => { const s = PROJECT_STATUS_OPTIONS.find(o => o.value === selectedProject.status); return <span style={{ color: s?.color || "#f5c518" }}>{s?.label || selectedProject.status}</span>; })() },
                     { label: "Milestones Done", val: `${selMilestones.filter(m => m.completed).length}/${selMilestones.length}` },
