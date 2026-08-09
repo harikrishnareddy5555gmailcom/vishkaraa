@@ -7,7 +7,6 @@ import { supabase } from "@/lib/supabase";
 import { usePathname } from "next/navigation";
 
 export default function Navbar() {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [role, setRole] = useState<string>("user");
   const [loading, setLoading] = useState(true);
@@ -52,14 +51,18 @@ export default function Navbar() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    setMenuOpen(false);
   };
 
   const scrollTo = (id: string) => {
-    setMenuOpen(false);
     if (isHome) {
       const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (el) {
+        const top = el.getBoundingClientRect().top + window.pageYOffset;
+        window.scrollTo({
+          top: top,
+          behavior: "smooth"
+        });
+      }
     }
   };
 
@@ -97,7 +100,15 @@ export default function Navbar() {
           gap: 24px;
         }
 
-        @media (max-width: 768px) { .nav-inner { padding: 0 16px; } }
+        @media (max-width: 768px) {
+          .nav-inner {
+            padding: 12px 16px;
+            height: auto;
+            flex-direction: column;
+            gap: 10px;
+            align-items: stretch;
+          }
+        }
 
         /* BRAND */
         .nav-brand {
@@ -127,13 +138,27 @@ export default function Navbar() {
           color: rgba(255,255,255,0.2); margin-top: 1px;
         }
 
-        /* DESKTOP LINKS */
-        .nav-links {
-          display: flex; align-items: center; gap: 2px;
-          flex: 1; justify-content: center;
+        /* NAVIGATION SCROLL LIST */
+        .nav-links-scroll {
+          display: flex;
+          align-items: center;
+          gap: 2px;
         }
 
-        @media (max-width: 1024px) { .nav-links { display: none; } }
+        @media (max-width: 768px) {
+          .nav-links-scroll {
+            width: 100%;
+            overflow-x: auto;
+            scroll-behavior: smooth;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 4px;
+            margin-top: 2px;
+            scrollbar-width: none;
+          }
+          .nav-links-scroll::-webkit-scrollbar {
+            display: none;
+          }
+        }
 
         .nav-link {
           position: relative;
@@ -158,12 +183,12 @@ export default function Navbar() {
         .nav-link:hover::after, .nav-link.active::after { left: 14px; right: 14px; }
 
         /* AUTH BUTTONS */
-        .nav-auth {
-          display: flex; align-items: center; gap: 8px;
+        .nav-auth-container {
+          display: flex;
+          align-items: center;
+          gap: 8px;
           flex-shrink: 0;
         }
-
-        @media (max-width: 1024px) { .nav-auth { display: none; } }
 
         .btn-login {
           padding: 8px 18px; border-radius: 6px;
@@ -175,6 +200,7 @@ export default function Navbar() {
           text-decoration: none; cursor: pointer;
           font-family: 'Outfit', sans-serif;
           transition: all 0.2s;
+          white-space: nowrap;
         }
         .btn-login:hover { color: white; border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.04); }
 
@@ -186,6 +212,7 @@ export default function Navbar() {
           border: none; text-decoration: none; cursor: pointer;
           font-family: 'Outfit', sans-serif;
           transition: all 0.3s; position: relative; overflow: hidden;
+          white-space: nowrap;
         }
         .btn-register::before {
           content: ''; position: absolute;
@@ -206,6 +233,7 @@ export default function Navbar() {
           text-decoration: none;
           font-family: 'Outfit', sans-serif;
           transition: all 0.2s;
+          white-space: nowrap;
         }
         .btn-dashboard:hover { background: rgba(34,197,94,0.16); }
 
@@ -219,6 +247,7 @@ export default function Navbar() {
           text-decoration: none;
           font-family: 'Outfit', sans-serif;
           transition: all 0.2s;
+          white-space: nowrap;
         }
         .btn-admin:hover { background: rgba(167,139,250,0.16); }
 
@@ -232,89 +261,57 @@ export default function Navbar() {
           cursor: pointer;
           font-family: 'Outfit', sans-serif;
           transition: all 0.2s;
+          white-space: nowrap;
         }
         .btn-logout:hover { background: rgba(239,68,68,0.15); }
 
-        /* HAMBURGER */
-        .hamburger {
-          display: none;
-          width: 40px; height: 40px; border-radius: 8px;
-          background: rgba(255,255,255,0.04);
-          border: 1px solid rgba(255,255,255,0.08);
-          color: rgba(255,255,255,0.6);
-          font-size: 16px; cursor: pointer;
-          align-items: center; justify-content: center;
-          transition: all 0.2s; flex-shrink: 0;
-        }
-        .hamburger:hover { background: rgba(245,197,24,0.08); border-color: rgba(245,197,24,0.2); color: #f5c518; }
-        @media (max-width: 1024px) { .hamburger { display: flex; } }
-
-        /* MOBILE MENU */
-        .mobile-menu {
-          display: none;
-          background: rgba(5,8,14,0.98);
-          backdrop-filter: blur(24px);
-          border-top: 1px solid rgba(245,197,24,0.07);
-          padding: 20px 16px 28px;
-          animation: slidedown 0.25s ease;
-        }
-        @media (max-width: 1024px) { .mobile-menu.open { display: block; } }
-        @keyframes slidedown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
-
-        .mob-nav-grid {
-          display: grid; grid-template-columns: 1fr 1fr;
-          gap: 8px; margin-bottom: 20px;
-        }
-
-        .mob-nav-link {
-          display: flex; align-items: center; gap: 8px;
-          padding: 12px 14px; border-radius: 8px;
-          background: rgba(255,255,255,0.02);
-          border: 1px solid rgba(255,255,255,0.06);
-          font-size: 12px; font-weight: 700;
-          letter-spacing: 0.08em; text-transform: uppercase;
-          color: rgba(255,255,255,0.45);
-          text-decoration: none; cursor: pointer;
-          font-family: 'Outfit', sans-serif;
-          transition: all 0.2s;
-          background: none; width: 100%; text-align: left;
-        }
-        .mob-nav-link:hover { color: #f5c518; border-color: rgba(245,197,24,0.2); background: rgba(245,197,24,0.04); }
-
-        .mob-divider {
-          height: 1px; background: rgba(245,197,24,0.07);
-          margin-bottom: 16px;
-        }
-
-        .mob-auth { display: flex; flex-direction: column; gap: 8px; }
-
-        .mob-btn {
-          display: block; width: 100%; padding: 13px 20px;
-          border-radius: 8px; text-align: center;
-          font-family: 'Outfit', sans-serif;
-          font-size: 12px; font-weight: 800;
-          letter-spacing: 0.12em; text-transform: uppercase;
-          text-decoration: none; border: 1px solid;
-          cursor: pointer; transition: all 0.2s;
+        @media (max-width: 480px) {
+          .btn-register, .btn-login, .btn-dashboard, .btn-admin, .btn-logout {
+            padding: 6px 10px !important;
+            font-size: 9px !important;
+          }
+          .nav-link {
+            padding: 6px 10px !important;
+            font-size: 11px !important;
+          }
         }
       `}</style>
 
       <nav className={`nav-root ${scrolled ? "scrolled" : "top"}`}>
         <div className="nav-inner">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 12 }}>
+            {/* BRAND */}
+            <Link href="/" className="nav-brand">
+              <div className="brand-logo">
+                <Image src="/logo.png" alt="Vishkaraa" width={38} height={38} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+              <div className="brand-text">
+                <span className="brand-name">VISH<span>KARAA</span></span>
+                <span className="brand-sub">Web Services</span>
+              </div>
+            </Link>
 
-          {/* BRAND */}
-          <Link href="/" className="nav-brand">
-            <div className="brand-logo">
-              <Image src="/logo.png" alt="Vishkaraa" width={38} height={38} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {/* AUTH BUTTONS */}
+            <div className="nav-auth-container">
+              {user ? (
+                <>
+                  <Link href="/dashboard" className="btn-dashboard">Dashboard</Link>
+                  {(role === "admin" || role === "super_admin") && (
+                    <Link href="/admin" className="btn-admin">Admin</Link>
+                  )}
+                  <button onClick={handleLogout} className="btn-logout">Logout</button>
+                </>
+              ) : (
+                <>
+                  <Link href="/login" className="btn-login">Login</Link>
+                  <Link href="/register" className="btn-register">Get Started →</Link>
+                </>
+              )}
             </div>
-            <div className="brand-text">
-              <span className="brand-name">VISH<span>KARAA</span></span>
-              <span className="brand-sub">Web Services</span>
-            </div>
-          </Link>
+          </div>
 
-          {/* DESKTOP NAV LINKS */}
-          <div className="nav-links">
+          {/* DYNAMIC SCROLLING NAV LINKS */}
+          <div className="nav-links-scroll">
             {isHome ? (
               <>
                 <button className="nav-link" onClick={() => scrollTo("home")}>Home</button>
@@ -330,88 +327,10 @@ export default function Navbar() {
               </>
             )}
             <Link href="/blog" className={`nav-link ${pathname.startsWith("/blog") ? "active" : ""}`}>Blog</Link>
-            {isHome
-              ? <button className="nav-link" onClick={() => scrollTo("contact")}>Contact</button>
-              : <Link href="/#contact" className="nav-link">Contact</Link>
-            }
-          </div>
-
-          {/* DESKTOP AUTH */}
-          <div className="nav-auth">
-            {user ? (
-              <>
-                <Link href="/dashboard" className="btn-dashboard">Dashboard</Link>
-                {(role === "admin" || role === "super_admin") && (
-                  <Link href="/admin" className="btn-admin">Admin</Link>
-                )}
-                <button onClick={handleLogout} className="btn-logout">Logout</button>
-              </>
+            {isHome ? (
+              <button className="nav-link" onClick={() => scrollTo("contact")}>Contact</button>
             ) : (
-              <>
-                <Link href="/login" className="btn-login">Login</Link>
-                <Link href="/register" className="btn-register">Get Started →</Link>
-              </>
-            )}
-          </div>
-
-          {/* HAMBURGER */}
-          <button className="hamburger" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menu">
-            {menuOpen ? "✕" : "☰"}
-          </button>
-        </div>
-
-        {/* MOBILE MENU */}
-        <div className={`mobile-menu ${menuOpen ? "open" : ""}`}>
-
-          {/* Nav links grid */}
-          <div className="mob-nav-grid">
-            {[
-              { label: "Home", id: "home", href: "/" },
-              { label: "About", id: "about", href: "/#about" },
-              { label: "Services", id: "services", href: "/#services" },
-              { label: "Pricing", id: "pricing", href: "/#pricing" },
-              { label: "Blog", id: null, href: "/blog" },
-              { label: "Contact", id: "contact", href: "/#contact" },
-            ].map(item => (
-              isHome && item.id ? (
-                <button key={item.label} className="mob-nav-link" onClick={() => scrollTo(item.id!)}>
-                  {item.label}
-                </button>
-              ) : (
-                <Link key={item.label} href={item.href} className="mob-nav-link" onClick={() => setMenuOpen(false)}>
-                  {item.label}
-                </Link>
-              )
-            ))}
-          </div>
-
-          <div className="mob-divider" />
-
-          {/* Auth */}
-          <div className="mob-auth">
-            {user ? (
-              <>
-                <Link href="/dashboard" className="mob-btn" style={{ color: '#22c55e', background: 'rgba(34,197,94,0.07)', borderColor: 'rgba(34,197,94,0.2)' }} onClick={() => setMenuOpen(false)}>
-                  Dashboard
-                </Link>
-                {(role === "admin" || role === "super_admin") && (
-                  <Link href="/admin" className="mob-btn" style={{ color: '#a78bfa', background: 'rgba(167,139,250,0.07)', borderColor: 'rgba(167,139,250,0.2)' }} onClick={() => setMenuOpen(false)}>
-                    Admin Panel
-                  </Link>
-                )}
-                <button className="mob-btn" style={{ color: '#f87171', background: 'rgba(239,68,68,0.07)', borderColor: 'rgba(239,68,68,0.18)' }} onClick={handleLogout}>
-                  Logout
-                </button>
-              </>
-            ) : (
-              <>
-                <Link href="/login" className="mob-btn" style={{ color: 'rgba(255,255,255,0.5)', background: 'rgba(255,255,255,0.03)', borderColor: 'rgba(255,255,255,0.08)' }} onClick={() => setMenuOpen(false)}>
-                  Login
-                </Link>
-                <Link href="/register" className="mob-btn" style={{ color: '#020408', background: '#f5c518', borderColor: '#f5c518' }} onClick={() => setMenuOpen(false)}>
-                  Get Started →
-                </Link>
-              </>
+              <Link href="/#contact" className="nav-link">Contact</Link>
             )}
           </div>
         </div>
