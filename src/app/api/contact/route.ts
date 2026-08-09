@@ -29,9 +29,9 @@ export async function POST(request: Request) {
     console.log("Inserting inquiry:", { name, email, user_id });
 
     const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
 
     const { data, error } = await supabase
       .from("inquiries")
@@ -63,13 +63,13 @@ export async function POST(request: Request) {
     console.log("SUCCESS - Inserted inquiry ID:", data.id);
 
     // EMAIL NOTIFICATION — NON-BLOCKING
-    try {
-      const submittedAt = new Date().toLocaleString("en-IN", {
-        day: "numeric", month: "long", year: "numeric",
-        hour: "2-digit", minute: "2-digit"
-      });
+    const submittedAt = new Date().toLocaleString("en-IN", {
+      day: "numeric", month: "long", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
 
-      // ── ADMIN NOTIFICATION EMAIL ──
+    // ── ADMIN NOTIFICATION EMAIL ──
+    try {
       await resend.emails.send({
         from: "Vishkaraa <onboarding@resend.dev>",
         to: process.env.ADMIN_EMAIL || "vishkaraaweb@gmail.com", // 👈 set ADMIN_EMAIL in .env
@@ -164,8 +164,13 @@ export async function POST(request: Request) {
 </body>
 </html>`,
       });
+      console.log("Admin notification email sent successfully.");
+    } catch (adminEmailError) {
+      console.warn("Admin email notification failed (non-critical):", adminEmailError);
+    }
 
-      // ── CUSTOMER AUTO-REPLY EMAIL ──
+    // ── CUSTOMER AUTO-REPLY EMAIL ──
+    try {
       await resend.emails.send({
         from: "Vishkaraa <noreply@vishkaraa.com>",
         to: email,
@@ -296,9 +301,9 @@ export async function POST(request: Request) {
 </body>
 </html>`,
       });
-
-    } catch (emailError) {
-      console.warn("Email service failed (non-critical):", emailError);
+      console.log("Customer auto-reply email sent successfully.");
+    } catch (customerEmailError) {
+      console.warn("Customer email auto-reply failed (non-critical):", customerEmailError);
     }
 
     return NextResponse.json({

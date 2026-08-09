@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Loader from "@/components/Loader";
+import Link from "next/link";
+import { useHaptics } from "@/hooks/useHaptics";
 
 const PROJECT_STAGES = [
   { value: "planning", label: "Planning", color: "#f5c518", icon: "📝" },
@@ -47,6 +49,13 @@ export default function Dashboard() {
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [projTab, setProjTab]       = useState("overview");
   const [newMessage, setNewMessage] = useState("");
+
+  // Reminders states
+  const [reminders, setReminders] = useState<any[]>([]);
+  const [newReminderTitle, setNewReminderTitle] = useState("");
+  const [newReminderDueDate, setNewReminderDueDate] = useState("");
+
+  const { triggerRipple } = useHaptics();
   const [sendingMsg, setSendingMsg] = useState(false);
 
   const loadData = async () => {
@@ -61,7 +70,7 @@ export default function Dashboard() {
 
       const { data: userInquiries } = await supabase
         .from("inquiries").select("*")
-        .eq("user_id", authUser.id)
+        .or(`user_id.eq.${authUser.id},email.eq.${authUser.email}`)
         .order("created_at", { ascending: false });
       setInquiries(userInquiries || []);
 
@@ -73,16 +82,18 @@ export default function Dashboard() {
 
       if (userProjects && userProjects.length > 0) {
         const ids = userProjects.map((p: any) => p.id);
-        const [{ data: pays }, { data: fcs }, { data: mils }, { data: msgs }] = await Promise.all([
+        const [{ data: pays }, { data: fcs }, { data: mils }, { data: msgs }, { data: rems }] = await Promise.all([
           supabase.from("project_payments").select("*").in("project_id", ids).order("created_at", { ascending: false }),
           supabase.from("project_feature_changes").select("*").in("project_id", ids).order("created_at", { ascending: false }),
           supabase.from("project_milestones").select("*").in("project_id", ids).order("due_date", { ascending: true }),
           supabase.from("project_messages").select("*").in("project_id", ids).order("created_at", { ascending: true }),
+          supabase.from("project_reminders").select("*").in("project_id", ids).order("created_at", { ascending: true }),
         ]);
         setPayments(pays || []);
         setFeatureChanges(fcs || []);
         setMilestones(mils || []);
         setMessages(msgs || []);
+        setReminders(rems || []);
       }
     } catch (err) {
       console.error("Load error:", err);
@@ -115,6 +126,7 @@ export default function Dashboard() {
   const selFeatures   = selectedProject ? featureChanges.filter(f => f.project_id === selectedProject.id) : [];
   const selMilestones = selectedProject ? milestones.filter(m => m.project_id === selectedProject.id)     : [];
   const selMessages   = selectedProject ? messages.filter(m => m.project_id === selectedProject.id)       : [];
+  const selReminders  = selectedProject ? reminders.filter(r => r.project_id === selectedProject.id)      : [];
   const selTotalPaid  = selPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const selRemaining  = selectedProject ? Math.max(0, (Number(selectedProject.total_price) || 0) - selTotalPaid) : 0;
 
@@ -173,6 +185,51 @@ export default function Dashboard() {
     supabase.from("project_messages").update({ seen: true }).eq("project_id", p.id).eq("sender_type", "admin");
   };
 
+  const addReminder = async () => {
+    if (!selectedProject || !newReminderTitle.trim()) return;
+    const { data, error } = await supabase
+      .from("project_reminders")
+      .insert({
+        project_id: selectedProject.id,
+        user_id: user.id,
+        title: newReminderTitle.trim(),
+        due_date: newReminderDueDate ? new Date(newReminderDueDate).toISOString() : null,
+        is_completed: false,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      setReminders([...reminders, data]);
+      setNewReminderTitle("");
+      setNewReminderDueDate("");
+    } else if (error) {
+      alert("❌ " + error.message);
+    }
+  };
+
+  const toggleReminder = async (reminder: any) => {
+    const { error } = await supabase
+      .from("project_reminders")
+      .update({ is_completed: !reminder.is_completed })
+      .eq("id", reminder.id);
+
+    if (!error) {
+      setReminders(reminders.map(r => r.id === reminder.id ? { ...r, is_completed: !r.is_completed } : r));
+    }
+  };
+
+  const deleteReminder = async (id: string) => {
+    const { error } = await supabase
+      .from("project_reminders")
+      .delete()
+      .eq("id", id);
+
+    if (!error) {
+      setReminders(reminders.filter(r => r.id !== id));
+    }
+  };
+
   if (loading) return <Loader />;
 
   const totalProjects   = inquiries.length;
@@ -198,7 +255,6 @@ export default function Dashboard() {
         .notif-btn { position: relative; width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer; }
         .notif-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #f97316; border: 2px solid #020408; }
         .dash-layout { position: relative; z-index: 1; max-width: 1300px; margin: 0 auto; padding: 36px 32px; display: grid; grid-template-columns: 280px 1fr; gap: 26px; align-items: start; }
-        @media (max-width: 900px) { .dash-layout { grid-template-columns: 1fr; padding: 20px 16px; } .top-nav { padding: 0 16px; } }
         .sidebar { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 84px; }
         .panel { background: linear-gradient(145deg, rgba(13,17,23,0.95), rgba(8,12,18,0.98)); border: 1px solid rgba(245,197,24,0.09); border-radius: 16px; overflow: hidden; }
         .panel-head { padding: 16px 22px 14px; border-bottom: 1px solid rgba(245,197,24,0.06); font-size: 10px; font-weight: 900; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,197,24,0.55); }
@@ -207,7 +263,7 @@ export default function Dashboard() {
         .profile-name { font-weight: 700; font-size: 17px; color: white; margin-bottom: 2px; }
         .profile-email { font-size: 12px; color: rgba(255,255,255,0.3); margin-bottom: 12px; word-break: break-all; }
         .role-badge { display: inline-block; font-size: 9px; font-weight: 900; letter-spacing: 0.18em; text-transform: uppercase; color: #f5c518; background: rgba(245,197,24,0.1); border: 1px solid rgba(245,197,24,0.2); padding: 4px 10px; border-radius: 4px; }
-        .info-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 13px; }
+        .info-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 13px; }
         .info-row:last-child { border-bottom: none; }
         .info-label { color: rgba(255,255,255,0.28); font-weight: 600; flex-shrink: 0; }
         .info-val { color: rgba(255,255,255,0.7); word-break: break-all; }
@@ -226,8 +282,6 @@ export default function Dashboard() {
         .btn-gold:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
         .main-content { display: flex; flex-direction: column; gap: 22px; }
         .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-        @media (max-width: 800px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
-        @media (max-width: 480px) { .stats-row { grid-template-columns: 1fr; } }
         .stat-card { background: linear-gradient(145deg, rgba(13,17,23,0.95), rgba(8,12,18,0.98)); border: 1px solid rgba(245,197,24,0.07); border-radius: 14px; padding: 22px 18px; position: relative; overflow: hidden; transition: all 0.3s; }
         .stat-card:hover { border-color: rgba(245,197,24,0.2); transform: translateY(-4px); }
         .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
@@ -252,7 +306,6 @@ export default function Dashboard() {
         .section-title span { color: #f5c518; }
         .count-badge { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 4px 12px; border-radius: 20px; }
         .projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-        @media (max-width: 600px) { .projects-grid { grid-template-columns: 1fr; } }
         .proj-card { background: linear-gradient(145deg, rgba(13,17,23,0.95), rgba(8,12,18,0.98)); border: 1px solid rgba(245,197,24,0.07); border-radius: 16px; padding: 22px; transition: all 0.3s; position: relative; overflow: hidden; cursor: pointer; }
         .proj-card:hover { border-color: rgba(245,197,24,0.25); transform: translateY(-5px); box-shadow: 0 24px 50px rgba(0,0,0,0.5); }
         .proj-card.has-project { border-color: rgba(59,130,246,0.15); }
@@ -350,6 +403,27 @@ export default function Dashboard() {
         .scroll-area::-webkit-scrollbar-thumb { background: rgba(245,197,24,0.2); border-radius: 4px; }
         .done-banner { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: rgba(16,185,129,0.07); border: 1px solid rgba(16,185,129,0.2); border-radius: 10px; margin-bottom: 16px; font-size: 13px; color: #34d399; font-weight: 600; }
         .empty-msg { padding: 28px 0; text-align: center; color: rgba(255,255,255,0.18); font-size: 13px; }
+
+        /* ALL RESPONSIVE STYLES GROUPED AT THE END */
+        @media (max-width: 900px) {
+          .dash-layout { grid-template-columns: 1fr; padding: 20px 16px; }
+          .top-nav { padding: 0 16px; }
+          .sidebar { position: static; }
+          .nav-user-name { display: none; }
+        }
+        @media (max-width: 800px) {
+          .stats-row { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 600px) {
+          .projects-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 480px) {
+          .stats-row { grid-template-columns: 1fr; }
+          .modal-overlay { padding: 12px; }
+          .modal-card { padding: 24px 16px; border-radius: 16px; }
+          .modal-title { font-size: 26px; }
+          .totals-row { grid-template-columns: 1fr; gap: 8px; }
+        }
       `}</style>
 
       <div className="dash-root grid-bg">
@@ -359,7 +433,17 @@ export default function Dashboard() {
         <nav className="top-nav">
           <div className="nav-brand">VISH<span>KARAA</span></div>
           <div className="nav-right">
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{profile?.name || user?.email}</div>
+            <div className="nav-user-name" style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{profile?.name || user?.email}</div>
+            {profile && (profile.role === "admin" || profile.role === "super_admin") && (
+              <Link href="/admin" style={{
+                padding: '8px 16px', borderRadius: '6px',
+                fontSize: '11px', fontWeight: 700,
+                letterSpacing: '0.1em', textTransform: 'uppercase',
+                color: '#a78bfa', background: 'rgba(167,139,250,0.08)',
+                border: '1px solid rgba(167,139,250,0.2)',
+                textDecoration: 'none', marginRight: '6px'
+              }}>Admin Panel</Link>
+            )}
             {unreadMessages > 0 && (
               <div className="notif-btn" title={`${unreadMessages} unread messages`}>💬<span className="notif-dot" /></div>
             )}
@@ -580,6 +664,7 @@ export default function Dashboard() {
                 { id: "payments",   label: "Payments",   icon: "💳" },
                 { id: "features",   label: "Features",   icon: "🔧" },
                 { id: "milestones", label: "Milestones", icon: "🏁" },
+                { id: "reminders",  label: "Reminders",  icon: "⏰" },
                 { id: "chat",       label: `Chat${selMessages.filter(m => m.sender_type === "admin" && !m.seen).length > 0 ? " 🔴" : ""}`, icon: "💬" },
               ].map(t => (
                 <button key={t.id} className={`ptab ${projTab === t.id ? "active" : ""}`} onClick={() => setProjTab(t.id)}>
@@ -694,6 +779,78 @@ export default function Dashboard() {
                           {m.description && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.25)", marginTop: 2 }}>{m.description}</div>}
                         </div>
                         {m.due_date && <div className="ms-due">📅 {new Date(m.due_date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {projTab === "reminders" && (
+              <div>
+                <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
+                  <input
+                    className="msg-input"
+                    style={{ flex: 2, padding: "10px 14px" }}
+                    placeholder="Add task reminder..."
+                    value={newReminderTitle}
+                    onChange={e => setNewReminderTitle(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") addReminder(); }}
+                  />
+                  <input
+                    type="date"
+                    className="msg-input"
+                    style={{ flex: 1, padding: "10px 14px", color: "rgba(255,255,255,0.7)" }}
+                    value={newReminderDueDate}
+                    onChange={e => setNewReminderDueDate(e.target.value)}
+                  />
+                  <button className="logout-btn" style={{ background: "#f5c518", color: "#020408", padding: "10px 18px", borderRadius: 8, fontWeight: 700 }} onClick={addReminder}>
+                    Add
+                  </button>
+                </div>
+
+                {selReminders.length === 0 ? <div className="empty-msg">No reminders set for this project yet. Add one above!</div> : (
+                  <div className="scroll-area" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {selReminders.map(rem => (
+                      <div key={rem.id} className="ms-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1 }}>
+                          <button
+                            onClick={() => toggleReminder(rem)}
+                            style={{
+                              width: 20, height: 20, borderRadius: 6, border: "2px solid",
+                              borderColor: rem.is_completed ? "#10b981" : "rgba(255,255,255,0.2)",
+                              background: rem.is_completed ? "#10b981" : "none",
+                              color: "black", fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center",
+                              fontSize: 12, cursor: "pointer", outline: "none", padding: 0
+                            }}
+                          >
+                            {rem.is_completed ? "✓" : ""}
+                          </button>
+                          <span style={{
+                            fontSize: 13,
+                            color: rem.is_completed ? "rgba(255,255,255,0.25)" : "white",
+                            textDecoration: rem.is_completed ? "line-through" : "none",
+                            fontWeight: 500
+                          }}>{rem.title}</span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          {rem.due_date && (
+                            <span style={{ fontSize: 10, color: "#f97316", background: "rgba(249,115,22,0.1)", border: "1px solid rgba(249,115,22,0.2)", padding: "4px 8px", borderRadius: 6, fontWeight: 700 }}>
+                              📅 {new Date(rem.due_date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                            </span>
+                          )}
+                          <button
+                            onClick={() => deleteReminder(rem.id)}
+                            style={{
+                              background: "none", border: "none", color: "rgba(239,68,68,0.5)",
+                              cursor: "pointer", fontSize: 16, transition: "color 0.2s", padding: 0
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.color = "rgba(239,68,68,1)"}
+                            onMouseLeave={e => e.currentTarget.style.color = "rgba(239,68,68,0.5)"}
+                          >
+                            🗑
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

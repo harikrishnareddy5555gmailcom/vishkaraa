@@ -6,3 +6,6 @@ node_modules
 .env.production
 .vercel
 dist
+out
+src.zip
+*.tsbuildinfo

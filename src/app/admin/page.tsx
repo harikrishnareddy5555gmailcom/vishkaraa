@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Loader from "@/components/Loader";
+import Link from "next/link";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 type ProjectStage = {
@@ -81,6 +82,21 @@ export default function AdminDashboard() {
   const [newBlog, setNewBlog]   = useState({ title: "", slug: "", excerpt: "", content: "", published: true });
   const [newPlan, setNewPlan]   = useState({ name: "", price: "", features: "", description: "", badge: "" });
   const [showNewPlan, setShowNewPlan] = useState(false);
+  const [estConfig, setEstConfig] = useState<any>({
+    landing_price: 15000,
+    web_app_price: 50000,
+    mobile_app_price: 80000,
+    startup_multiplier: 1.0,
+    growing_multiplier: 1.3,
+    enterprise_multiplier: 1.8,
+    auth_price: 10000,
+    payment_price: 15000,
+    admin_price: 20000,
+    chat_price: 12000,
+    offer_discount_pct: 0,
+    show_range: true,
+    price_locked: false
+  });
 
   // Payment form
   const [paymentForm, setPaymentForm] = useState({ amount: "", payment_type: "bank_transfer", receipt_number: "", note: "" });
@@ -170,6 +186,7 @@ export default function AdminDashboard() {
       { data: allPayments },
       { data: allFeatureChanges },
       { data: allMilestones },
+      { data: eConfig },
     ] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("inquiries").select("*").order("created_at", { ascending: false }),
@@ -180,6 +197,7 @@ export default function AdminDashboard() {
       supabase.from("project_payments").select("*").order("created_at", { ascending: false }),
       supabase.from("project_feature_changes").select("*").order("created_at", { ascending: false }),
       supabase.from("project_milestones").select("*").order("due_date", { ascending: true }),
+      supabase.from("estimator_config").select("*").eq("id", "00000000-0000-0000-0000-000000000001").maybeSingle(),
     ]);
 
     const thisWeek = new Date(); thisWeek.setDate(thisWeek.getDate() - 7);
@@ -199,6 +217,7 @@ export default function AdminDashboard() {
     setPayments(allPayments || []);
     setFeatureChanges(allFeatureChanges || []);
     setMilestones(allMilestones || []);
+    if (eConfig) setEstConfig(eConfig);
     setLoading(false);
   }, [router]);
 
@@ -218,9 +237,22 @@ export default function AdminDashboard() {
       .maybeSingle();
 
     if (!existing) {
+      // Resolve user_id by email lookup if guest submitted the inquiry
+      let userId = inquiry.user_id;
+      if (!userId && inquiry.email) {
+        const { data: matchedProfile } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("email", inquiry.email)
+          .maybeSingle();
+        if (matchedProfile) {
+          userId = matchedProfile.id;
+        }
+      }
+
       const { error: insertError } = await supabase.from("projects").insert({
         inquiry_id:    inquiry.id,
-        user_id:       inquiry.user_id,
+        user_id:       userId,
         title:         inquiry.business_type || inquiry.name,
         description:   inquiry.description,
         status:        "planning",
@@ -279,7 +311,16 @@ export default function AdminDashboard() {
     if (!targetUser) return;
     if (targetUser.role === "super_admin") { alert("❌ Cannot delete another Super Admin"); return; }
     if (confirm(`Delete "${targetUser.name || targetUser.email}"?`)) {
-      const res = await fetch("/api/admin/delete-user", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: id }) });
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch("/api/admin/delete-user", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token || ""}`
+        },
+        body: JSON.stringify({ userId: id })
+      });
       const result = await res.json();
       if (!res.ok) { alert("❌ " + result.error); return; }
       alert("✅ User deleted successfully");
@@ -521,6 +562,7 @@ export default function AdminDashboard() {
     { id: "inquiries", label: "Inquiries", icon: "📋" },
     { id: "projects",  label: "Projects",  icon: "🚀" },
     { id: "pricing",   label: "Pricing",   icon: "💰" },
+    { id: "estimator", label: "Estimator", icon: "⚙️" },
     { id: "blog",      label: "Blog",      icon: "📝" },
   ];
 
@@ -533,7 +575,7 @@ export default function AdminDashboard() {
   const selProjectMessages  = selectedProject ? projectMessages.filter(m => m.project_id === selectedProject.id) : [];
   const selTotalPaid        = selProjectPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const selRemaining        = selectedProject ? Math.max(0, (Number(selectedProject.total_price) || 0) - selTotalPaid) : 0;
-  const isLocked            = selectedProject?.is_completed && profile?.role !== "super_admin";
+  const isLocked            = (selectedProject?.is_completed || selectedProject?.price_locked) && profile?.role !== "super_admin";
   return (
     <>
       <style>{`
@@ -846,6 +888,16 @@ export default function AdminDashboard() {
         .scroll-area::-webkit-scrollbar { width: 4px; }
         .scroll-area::-webkit-scrollbar-track { background: rgba(255,255,255,0.02); }
         .scroll-area::-webkit-scrollbar-thumb { background: rgba(245,197,24,0.2); border-radius: 4px; }
+
+        @media (max-width: 900px) {
+          .nav-user-name { display: none; }
+        }
+        @media (max-width: 480px) {
+          .modal-overlay { padding: 12px; }
+          .modal-box { padding: 24px 16px; border-radius: 16px; }
+          .modal-title { font-size: 26px; }
+          .totals-row { grid-template-columns: 1fr; gap: 8px; }
+        }
       `}</style>
 
       <div className="admin-root grid-bg">
@@ -861,7 +913,15 @@ export default function AdminDashboard() {
             </span>
           </div>
           <div className="nav-right">
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{profile.name || profile.email}</span>
+            <Link href="/dashboard" style={{
+              padding: '8px 16px', borderRadius: '6px',
+              fontSize: '11px', fontWeight: 700,
+              letterSpacing: '0.1em', textTransform: 'uppercase',
+              color: '#22c55e', background: 'rgba(34,197,94,0.08)',
+              border: '1px solid rgba(34,197,94,0.2)',
+              textDecoration: 'none', marginRight: '6px'
+            }}>Client Portal</Link>
+            <span className="nav-user-name" style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{profile.name || profile.email}</span>
             <button className="logout-btn" onClick={() => supabase.auth.signOut().then(() => router.push("/"))}>Logout</button>
           </div>
         </nav>
@@ -1352,6 +1412,223 @@ export default function AdminDashboard() {
               </div>
             )}
 
+            {/* ── ESTIMATOR CONFIG ── */}
+            {activeTab === "estimator" && (
+              <div>
+                <div className="page-header">
+                  <div>
+                    <div className="page-title">ESTIMATOR <span>SETTINGS</span></div>
+                    <div className="page-sub">Manage baseline prices, scaling parameters, discounts, and ranges</div>
+                  </div>
+                </div>
+
+                {estConfig.price_locked && profile.role !== "super_admin" && (
+                  <div style={{
+                    background: "rgba(239,68,68,0.08)",
+                    border: "1px solid rgba(239,68,68,0.25)",
+                    borderRadius: 12,
+                    padding: "16px 20px",
+                    color: "#ef4444",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    marginBottom: 24,
+                    textAlign: "center"
+                  }}>
+                    🔒 Estimator configuration is locked by Super Admin
+                  </div>
+                )}
+
+                {profile.role === "super_admin" && (
+                  <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "rgba(245,197,24,0.06)",
+                    border: "1px solid rgba(245,197,24,0.15)",
+                    borderRadius: 12,
+                    padding: "14px 18px",
+                    marginBottom: 24
+                  }}>
+                    <input
+                      type="checkbox"
+                      id="est_price_locked_toggle"
+                      checked={estConfig.price_locked || false}
+                      onChange={async (e) => {
+                        const isChecked = e.target.checked;
+                        setEstConfig({ ...estConfig, price_locked: isChecked });
+                        const { error } = await supabase
+                          .from("estimator_config")
+                          .update({ price_locked: isChecked })
+                          .eq("id", "00000000-0000-0000-0000-000000000001");
+                        if (!error) {
+                          loadAdminData();
+                        } else {
+                          alert("❌ " + error.message);
+                        }
+                      }}
+                      style={{ width: "auto", margin: 0, cursor: "pointer", accentColor: "#f5c518" }}
+                    />
+                    <label htmlFor="est_price_locked_toggle" style={{ color: "#f5c518", fontSize: 13, fontWeight: 700, cursor: "pointer", userSelect: "none" }}>
+                      🔒 Lock Estimator settings for ordinary Admins
+                    </label>
+                  </div>
+                )}
+
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-head">Calculator Base Rates</div>
+                  <div style={{ padding: "20px 22px" }} className="grid md:grid-cols-3 gap-5">
+                    <div>
+                      <label className="f-label">Landing Page Cost (₹)</label>
+                      <input className="f-input" type="text" placeholder="e.g. 15000-30000 or 15000"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.landing_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, landing_price: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Web App Cost (₹)</label>
+                      <input className="f-input" type="text" placeholder="e.g. 50000-80000 or 50000"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.web_app_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, web_app_price: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Mobile App Cost (₹)</label>
+                      <input className="f-input" type="text" placeholder="e.g. 80000-120000 or 80000"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.mobile_app_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, mobile_app_price: e.target.value })} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-head">Scaling Multipliers</div>
+                  <div style={{ padding: "20px 22px" }} className="grid md:grid-cols-3 gap-5">
+                    <div>
+                      <label className="f-label">Startup Multiplier (x)</label>
+                      <input className="f-input" type="number" step="0.1"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.startup_multiplier || ""}
+                        onChange={e => setEstConfig({ ...estConfig, startup_multiplier: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Growing Multiplier (x)</label>
+                      <input className="f-input" type="number" step="0.1"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.growing_multiplier || ""}
+                        onChange={e => setEstConfig({ ...estConfig, growing_multiplier: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Enterprise Multiplier (x)</label>
+                      <input className="f-input" type="number" step="0.1"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.enterprise_multiplier || ""}
+                        onChange={e => setEstConfig({ ...estConfig, enterprise_multiplier: Number(e.target.value) })} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-head">Module Flat Rates (₹)</div>
+                  <div style={{ padding: "20px 22px" }} className="grid md:grid-cols-2 gap-5">
+                    <div>
+                      <label className="f-label">User Authentication (₹)</label>
+                      <input className="f-input" type="number"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.auth_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, auth_price: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Payment Gateway Integration (₹)</label>
+                      <input className="f-input" type="number"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.payment_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, payment_price: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Admin Control Panel (₹)</label>
+                      <input className="f-input" type="number"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.admin_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, admin_price: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="f-label">Real-time Support Chat (₹)</label>
+                      <input className="f-input" type="number"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.chat_price || ""}
+                        onChange={e => setEstConfig({ ...estConfig, chat_price: Number(e.target.value) })} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-head">Special Offers & Ranges</div>
+                  <div style={{ padding: "20px 22px" }} className="grid md:grid-cols-2 gap-5">
+                    <div>
+                      <label className="f-label">Offer Discount Percentage (%)</label>
+                      <input className="f-input" type="number" min="0" max="100"
+                        placeholder="e.g. 10 for 10% off"
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.offer_discount_pct || 0}
+                        onChange={e => setEstConfig({ ...estConfig, offer_discount_pct: Number(e.target.value) })} />
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6 }}>
+                        Strikethrough original price calculations will automatically show on the landing page calculator if discount is &gt; 0.
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "white", cursor: "pointer", userSelect: "none" }}>
+                        <input
+                          type="checkbox"
+                          disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                          checked={estConfig.show_range || false}
+                          onChange={e => setEstConfig({ ...estConfig, show_range: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
+                        />
+                        Display estimate as a price range (e.g. ₹9,000 – ₹11,000)
+                      </label>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6, marginLeft: 26 }}>
+                        If unchecked, the page will display fixed baseline prices directly.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  className="btn-gold-full"
+                  disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                  onClick={async () => {
+                    const { error } = await supabase
+                      .from("estimator_config")
+                      .update({
+                        landing_price: estConfig.landing_price,
+                        web_app_price: estConfig.web_app_price,
+                        mobile_app_price: estConfig.mobile_app_price,
+                        startup_multiplier: estConfig.startup_multiplier,
+                        growing_multiplier: estConfig.growing_multiplier,
+                        enterprise_multiplier: estConfig.enterprise_multiplier,
+                        auth_price: estConfig.auth_price,
+                        payment_price: estConfig.payment_price,
+                        admin_price: estConfig.admin_price,
+                        chat_price: estConfig.chat_price,
+                        offer_discount_pct: estConfig.offer_discount_pct,
+                        show_range: estConfig.show_range
+                      })
+                      .eq("id", "00000000-0000-0000-0000-000000000001");
+                    if (!error) {
+                      alert("✅ Estimator configuration saved successfully!");
+                      loadAdminData();
+                    } else {
+                      alert("❌ " + error.message);
+                    }
+                  }}
+                  style={{ marginBottom: 40 }}
+                >
+                  💾 Save Estimator Rates →
+                </button>
+              </div>
+            )}
+
             {/* ── BLOG ── */}
             {activeTab === "blog" && (
               <div>
@@ -1484,6 +1761,60 @@ export default function AdminDashboard() {
                     <div className="total-lbl">Remaining</div>
                   </div>
                 </div>
+
+                {profile.role === "super_admin" && (
+                  <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "rgba(245,197,24,0.06)",
+                    border: "1px solid rgba(245,197,24,0.15)",
+                    borderRadius: 8,
+                    padding: "10px 14px",
+                    marginBottom: 16,
+                    marginTop: 10
+                  }}>
+                    <input
+                      type="checkbox"
+                      id="price_locked_toggle"
+                      checked={selectedProject.price_locked || false}
+                      onChange={async (e) => {
+                        const isChecked = e.target.checked;
+                        setSelectedProject({ ...selectedProject, price_locked: isChecked });
+                        const { error } = await supabase
+                          .from("projects")
+                          .update({ price_locked: isChecked })
+                          .eq("id", selectedProject.id);
+                        if (!error) {
+                          loadAdminData();
+                        } else {
+                          alert("❌ " + error.message);
+                        }
+                      }}
+                      style={{ width: "auto", margin: 0, cursor: "pointer", accentColor: "#f5c518" }}
+                    />
+                    <label htmlFor="price_locked_toggle" style={{ color: "#f5c518", fontSize: 12, fontWeight: 700, cursor: "pointer", userSelect: "none" }}>
+                      🔒 Lock pricing and project details for ordinary Admins
+                    </label>
+                  </div>
+                )}
+
+                {isLocked && selectedProject.price_locked && (
+                  <div style={{
+                    background: "rgba(239,68,68,0.08)",
+                    border: "1px solid rgba(239,68,68,0.25)",
+                    borderRadius: 8,
+                    padding: "10px 14px",
+                    color: "#ef4444",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    marginBottom: 16,
+                    marginTop: 10,
+                    textAlign: "center"
+                  }}>
+                    🔒 Pricing and edits are locked by Super Admin
+                  </div>
+                )}
 
                 <label className="f-label">Project Title</label>
                 <input className="f-input" value={selectedProject.title || ""} disabled={isLocked}

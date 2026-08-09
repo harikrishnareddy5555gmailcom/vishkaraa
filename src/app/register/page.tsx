@@ -74,6 +74,7 @@ export default function Register() {
           id: data.user.id,
           name: form.name,
           phone: form.phone,
+          email: form.email,
           role: "user",
         });
 

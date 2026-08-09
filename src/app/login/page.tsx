@@ -326,6 +326,9 @@ export default function Login() {
           0% { transform: scale(1); opacity: 0.8; }
           100% { transform: scale(2.8); opacity: 0; }
         }
+        @media (max-width: 480px) {
+          .card { padding: 36px 24px; }
+        }
       `}</style>
 
       <div className="login-body">

@@ -8,8 +8,6 @@ export default function BlogPage() {
   const [blogs, setBlogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => { fetchBlogs(); }, []);
-
   const fetchBlogs = async () => {
     const { data } = await supabase
       .from("blogs").select("*")
@@ -18,6 +16,8 @@ export default function BlogPage() {
     setBlogs(data || []);
     setLoading(false);
   };
+
+  useEffect(() => { fetchBlogs(); }, []);
 
   return (
     <>

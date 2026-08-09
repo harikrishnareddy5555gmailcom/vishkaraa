@@ -9,20 +9,36 @@ import { usePathname } from "next/navigation";
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [role, setRole] = useState<string>("user");
   const [loading, setLoading] = useState(true);
   const [scrolled, setScrolled] = useState(false);
   const pathname = usePathname();
   const isHome = pathname === "/";
 
+  const fetchUserRole = async (u: any) => {
+    if (!u) { setRole("user"); return; }
+    try {
+      const { data } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", u.id)
+        .maybeSingle();
+      setRole(data?.role || "user");
+    } catch {
+      setRole("user");
+    }
+  };
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       setUser(user);
-      setLoading(false);
+      fetchUserRole(user).then(() => setLoading(false));
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-      setLoading(false);
+      const u = session?.user ?? null;
+      setUser(u);
+      fetchUserRole(u).then(() => setLoading(false));
     });
 
     const handleScroll = () => setScrolled(window.scrollY > 20);
@@ -325,7 +341,9 @@ export default function Navbar() {
             {user ? (
               <>
                 <Link href="/dashboard" className="btn-dashboard">Dashboard</Link>
-                <Link href="/admin" className="btn-admin">Admin</Link>
+                {(role === "admin" || role === "super_admin") && (
+                  <Link href="/admin" className="btn-admin">Admin</Link>
+                )}
                 <button onClick={handleLogout} className="btn-logout">Logout</button>
               </>
             ) : (
@@ -376,9 +394,11 @@ export default function Navbar() {
                 <Link href="/dashboard" className="mob-btn" style={{ color: '#22c55e', background: 'rgba(34,197,94,0.07)', borderColor: 'rgba(34,197,94,0.2)' }} onClick={() => setMenuOpen(false)}>
                   Dashboard
                 </Link>
-                <Link href="/admin" className="mob-btn" style={{ color: '#a78bfa', background: 'rgba(167,139,250,0.07)', borderColor: 'rgba(167,139,250,0.2)' }} onClick={() => setMenuOpen(false)}>
-                  Admin Panel
-                </Link>
+                {(role === "admin" || role === "super_admin") && (
+                  <Link href="/admin" className="mob-btn" style={{ color: '#a78bfa', background: 'rgba(167,139,250,0.07)', borderColor: 'rgba(167,139,250,0.2)' }} onClick={() => setMenuOpen(false)}>
+                    Admin Panel
+                  </Link>
+                )}
                 <button className="mob-btn" style={{ color: '#f87171', background: 'rgba(239,68,68,0.07)', borderColor: 'rgba(239,68,68,0.18)' }} onClick={handleLogout}>
                   Logout
                 </button>

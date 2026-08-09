@@ -1,29 +1,244 @@
 "use client";
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import Navbar from "@/components/Navbar";
+import { supabase } from "@/lib/supabase";
+import { useHaptics } from "@/hooks/useHaptics";
 
 export default function Home() {
   const [plans, setPlans] = useState<any[]>([]);
-  // const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const { triggerRipple } = useHaptics();
   const [scrollY, setScrollY] = useState(0);
   const [visibleSections, setVisibleSections] = useState<Set<string>>(new Set());
   const heroRef = useRef<HTMLElement>(null);
 
+  // Responsive price cards limiter
+  const [showAllPlans, setShowAllPlans] = useState(false);
+
+  // Estimator parameters
+  const [estPlatform, setEstPlatform] = useState("web_app");
+  const [estScale, setEstScale] = useState("medium");
+  const [estFeatures, setEstFeatures] = useState<string[]>(["auth", "admin"]);
+  const [estConfig, setEstConfig] = useState<any>({
+    landing_price: 15000,
+    web_app_price: 50000,
+    mobile_app_price: 80000,
+    startup_multiplier: 1.0,
+    growing_multiplier: 1.3,
+    enterprise_multiplier: 1.8,
+    auth_price: 10000,
+    payment_price: 15000,
+    admin_price: 20000,
+    chat_price: 12000,
+    offer_discount_pct: 0,
+    show_range: true
+  });
+
+  // Form pre-fill values
+  const [contactForm, setContactForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    business_type: "",
+    budget_range: "",
+    description: ""
+  });
+  const [isContactHighlighted, setIsContactHighlighted] = useState(false);
+
+  const calculateCost = (isDiscounted = true) => {
+    let priceStr = "0";
+    if (estPlatform === "landing") priceStr = String(estConfig.landing_price || "15000-30000");
+    else if (estPlatform === "web_app") priceStr = String(estConfig.web_app_price || "50000-80000");
+    else if (estPlatform === "mobile_app") priceStr = String(estConfig.mobile_app_price || "80000-120000");
+
+    const parts = priceStr.split("-");
+    let minBase = 0;
+    let maxBase = 0;
+
+    if (parts.length >= 2) {
+      minBase = Number(parts[0].replace(/[^0-9]/g, "")) || 0;
+      maxBase = Number(parts[1].replace(/[^0-9]/g, "")) || 0;
+    } else {
+      minBase = Number(parts[0].replace(/[^0-9]/g, "")) || 0;
+      maxBase = minBase;
+    }
+
+    let multiplier = 1;
+    if (estScale === "small") multiplier = Number(estConfig.startup_multiplier) || 1;
+    else if (estScale === "medium") multiplier = Number(estConfig.growing_multiplier) || 1;
+    else if (estScale === "enterprise") multiplier = Number(estConfig.enterprise_multiplier) || 1;
+
+    let additions = 0;
+    if (estFeatures.includes("auth")) additions += Number(estConfig.auth_price) || 0;
+    if (estFeatures.includes("payment")) additions += Number(estConfig.payment_price) || 0;
+    if (estFeatures.includes("admin")) additions += Number(estConfig.admin_price) || 0;
+    if (estFeatures.includes("chat")) additions += Number(estConfig.chat_price) || 0;
+
+    let finalMin = minBase * multiplier + additions;
+    let finalMax = maxBase * multiplier + additions;
+
+    if (isDiscounted && Number(estConfig.offer_discount_pct) > 0) {
+      const discountPct = Number(estConfig.offer_discount_pct) / 100;
+      finalMin = finalMin - (finalMin * discountPct);
+      finalMax = finalMax - (finalMax * discountPct);
+    }
+
+    return {
+      min: Math.round(finalMin),
+      max: Math.round(finalMax)
+    };
+  };
+
+  const fmt = (n: number) => "₹" + n.toLocaleString("en-IN");
+
+  const applyEstimate = () => {
+    const platformLabel = {
+      landing: "Single-Page / Landing Page",
+      web_app: "Custom Web Application",
+      mobile_app: "Native Mobile App (Android/iOS)"
+    }[estPlatform];
+
+    const featuresLabel = estFeatures.map(f => {
+      return {
+        auth: "User Auth",
+        payment: "Payment Gateways",
+        admin: "Admin Control Panel",
+        chat: "Real-time Support Chat"
+      }[f];
+    }).join(", ");
+
+    const { min, max } = calculateCost(true);
+    const rangeStr = (estConfig.show_range && min !== max)
+      ? `₹${min.toLocaleString("en-IN")} – ₹${max.toLocaleString("en-IN")}`
+      : `₹${min.toLocaleString("en-IN")}`;
+
+    setContactForm({
+      name: contactForm.name,
+      email: contactForm.email,
+      phone: contactForm.phone,
+      business_type: platformLabel || "",
+      budget_range: rangeStr,
+      description: `I want to build a ${platformLabel} (Scale: ${estScale}). Selected modules: ${featuresLabel || "None"}. Estimated quote: ${rangeStr}.`
+    });
+
+    setIsContactHighlighted(true);
+    setTimeout(() => setIsContactHighlighted(false), 2500);
+
+    scrollToSection("contact");
+  };
+
+  const selectPlan = (plan: any) => {
+    try {
+      const cleanPrice = String(plan?.price || "");
+      const cleanFeatures = String(plan?.features || "")
+        .split(",")
+        .map(f => f.trim())
+        .filter(Boolean)
+        .join(", ");
+
+      setContactForm({
+        name: contactForm.name || "",
+        email: contactForm.email || "",
+        phone: contactForm.phone || "",
+        business_type: plan?.name || "",
+        budget_range: cleanPrice,
+        description: `I am interested in requesting a quote for the "${plan?.name || ""}" pricing plan (${cleanPrice}).${cleanFeatures ? " Included features: " + cleanFeatures + "." : ""}`
+      });
+
+      setIsContactHighlighted(true);
+      setTimeout(() => setIsContactHighlighted(false), 2500);
+
+      scrollToSection("contact");
+
+      setTimeout(() => {
+        try {
+          const nameInput = document.querySelector('input[placeholder="Hari Krishna Reddy"]') || document.querySelector('input[type="text"]');
+          if (nameInput) {
+            (nameInput as HTMLInputElement).focus();
+          }
+        } catch (focusErr) {
+          console.error("Focus error:", focusErr);
+        }
+      }, 850);
+    } catch (err: any) {
+      console.error("Error in selectPlan:", err);
+      alert("Error selecting plan: " + err.message);
+    }
+  };
+
+  const fetchPlans = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("pricing_plans")
+        .select("*");
+      if (error) throw error;
+      setPlans(data || []);
+    } catch (error) {
+      console.error('Plans fetch error:', error);
+      setPlans([]);
+    }
+  };
+
+  const fetchEstConfig = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("estimator_config")
+        .select("*")
+        .eq("id", "00000000-0000-0000-0000-000000000001")
+        .maybeSingle();
+      if (!error && data) {
+        setEstConfig(data);
+      }
+    } catch (err) {
+      console.error("Est config fetch error:", err);
+    }
+  };
+
   useEffect(() => {
     fetchPlans();
+    fetchEstConfig();
 
-    // const handleMouseMove = (e: MouseEvent) => {
-    //   setMousePos({ x: e.clientX, y: e.clientY });
-    // };
+    // Live sync for cost estimator configurations
+    const configChannel = supabase
+      .channel("estimator-changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "estimator_config",
+          filter: "id=eq.00000000-0000-0000-0000-000000000001"
+        },
+        (payload) => {
+          if (payload.new) {
+            setEstConfig(payload.new);
+          }
+        }
+      )
+      .subscribe();
+
+    // Live sync for pricing plans updates
+    const plansChannel = supabase
+      .channel("pricing-plans-changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pricing_plans"
+        },
+        () => {
+          fetchPlans();
+        }
+      )
+      .subscribe();
 
     const handleScroll = () => {
       setScrollY(window.scrollY);
     };
 
-    // window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('scroll', handleScroll);
 
-    // Intersection Observer for scroll reveal
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -42,32 +257,21 @@ export default function Home() {
     }, 100);
 
     return () => {
-      // window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('scroll', handleScroll);
       observer.disconnect();
+      supabase.removeChannel(configChannel);
+      supabase.removeChannel(plansChannel);
     };
   }, []);
-
-  const fetchPlans = async () => {
-    try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/pricing_plans?select=*`, {
-        headers: {
-          'apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          'Authorization': `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!}`
-        }
-      });
-      const data = await response.json();
-      setPlans(data);
-    } catch (error) {
-      console.error('Plans fetch error:', error);
-      setPlans([]);
-    }
-  };
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const top = el.getBoundingClientRect().top + window.pageYOffset;
+      window.scrollTo({
+        top: top,
+        behavior: "smooth"
+      });
     }
   };
 
@@ -378,6 +582,7 @@ export default function Home() {
           background: radial-gradient(circle, rgba(245,197,24,0.05), transparent 60%);
           opacity: 0;
           transition: opacity 0.4s;
+          pointer-events: none;
         }
         .price-card:hover {
           border-color: rgba(245,197,24,0.4);
@@ -389,17 +594,10 @@ export default function Home() {
           border-color: rgba(245,197,24,0.4);
           background: linear-gradient(145deg, #121b27, #0d1117);
         }
-        .price-card.featured::before {
-          content: 'POPULAR';
-          position: absolute;
-          top: 18px; right: -28px;
-          background: #f5c518;
-          color: #020408;
-          font-size: 9px;
-          font-weight: 800;
-          letter-spacing: 0.12em;
-          padding: 4px 36px;
-          transform: rotate(45deg);
+        @media (max-height: 820px) {
+          .scroll-indicator {
+            display: none !important;
+          }
         }
 
         .input-f {
@@ -464,9 +662,14 @@ export default function Home() {
           padding: 0;
         }
         .footer-link:hover { color: #f5c518; }
+        .footer-legal-link {
+          transition: color 0.2s;
+        }
+        .footer-legal-link:hover { color: #f5c518 !important; }
 
-        @media (max-width: 640px) {
+        @media (max-width: 768px) {
           .hide-mobile { display: none; }
+          .hide-mobile-border { border-left: none !important; padding-left: 0 !important; margin-top: 32px; }
         }
       `}</style>
 
@@ -479,7 +682,7 @@ export default function Home() {
       {/* ══════════════════════════════════════
           HERO
       ══════════════════════════════════════ */}
-      <section id="home" ref={heroRef} className="relative min-h-screen grid-bg flex items-center justify-center overflow-hidden pt-20"
+      <section id="home" ref={heroRef} className="relative min-h-screen grid-bg flex items-center justify-center overflow-hidden pt-28 pb-28"
         style={{ background: '#020408' }}>
 
         {/* Ambient orbs */}
@@ -541,22 +744,20 @@ export default function Home() {
             </button>
           </div>
 
-          {/* Stats */}
           <div className="flex flex-wrap justify-center gap-10 sm:gap-16" style={{ marginTop: 80 }}>
-            {[['50+', 'Projects Delivered'], ['5★', 'Client Rating'], ['3+', 'Years Experience'], ['100%', 'Satisfaction']].map(([num, label]) => (
-              <div key={label} className="text-center">
-                <div className="stat-num">{num}</div>
-                <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'rgba(255,255,255,0.25)', textTransform: 'uppercase', marginTop: 4, fontWeight: 700 }}>{label}</div>
+            {[
+              { title: 'Websites', desc: 'Custom Web Apps' },
+              { title: 'Mobile Apps', desc: 'Android & iOS App' },
+              { title: 'Shop Billing', desc: 'Offline Bill Systems' }
+            ].map((s) => (
+              <div key={s.title} className="text-center" style={{ minWidth: 150 }}>
+                <div className="stat-num" style={{ fontSize: 'clamp(28px, 4vw, 36px)', color: '#f5c518', fontFamily: 'Bebas Neue, sans-serif', letterSpacing: '0.04em' }}>{s.title}</div>
+                <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'rgba(255,255,255,0.25)', textTransform: 'uppercase', marginTop: 4, fontWeight: 700 }}>{s.desc}</div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Scroll indicator */}
-        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2" style={{ opacity: 0.35 }}>
-          <span style={{ fontSize: 9, letterSpacing: '0.22em', color: 'white', textTransform: 'uppercase', fontWeight: 700 }}>Scroll</span>
-          <div style={{ width: 1, height: 56, background: 'linear-gradient(to bottom, #f5c518, transparent)' }} />
-        </div>
       </section>
 
       {/* ══════════════════════════════════════
@@ -685,20 +886,37 @@ export default function Home() {
 
           <div className="grid md:grid-cols-3 gap-8">
             {plans.length > 0 ? (
-              plans.map((plan, idx) => (
-                <div key={plan.id} className={`price-card ${idx === 1 ? 'featured' : ''} reveal d${idx + 1} ${isVisible('pricing') ? 'show' : ''}`}>
+              (showAllPlans ? plans : plans.slice(0, 3)).map((plan, idx) => (
+                <div key={plan.id} className={`price-card ${plan.badge ? 'featured' : ''} reveal d${idx + 1} ${isVisible('pricing') ? 'show' : ''}`} style={{ position: 'relative' }}>
+                  {plan.badge && (
+                    <div style={{
+                      position: 'absolute',
+                      top: 14, right: 14,
+                      background: 'rgba(245,197,24,0.12)',
+                      border: '1px solid rgba(245,197,24,0.25)',
+                      color: '#f5c518',
+                      fontSize: '9px',
+                      fontWeight: 800,
+                      letterSpacing: '0.12em',
+                      padding: '4px 10px',
+                      borderRadius: '4px',
+                      textTransform: 'uppercase'
+                    }}>
+                      {plan.badge}
+                    </div>
+                  )}
                   <div style={{ fontSize: 10, letterSpacing: '0.18em', color: 'rgba(245,197,24,0.45)', textTransform: 'uppercase', marginBottom: 14, fontWeight: 700 }}>{plan.name}</div>
                   <div className="display" style={{ fontSize: 'clamp(36px, 5vw, 56px)', color: 'white', lineHeight: 1, marginBottom: 10 }}>{plan.price}</div>
                   <div style={{ width: 36, height: 2, background: '#f5c518', marginBottom: 28 }} />
                   <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 36px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {plan.features.split(",").map((feature: string, index: number) => (
+                    {String(plan.features || "").split(",").map(f => f.trim()).filter(Boolean).map((feature: string, index: number) => (
                       <li key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, color: 'rgba(255,255,255,0.48)', fontSize: 13, lineHeight: 1.5 }}>
                         <span style={{ width: 15, height: 15, borderRadius: '50%', background: 'rgba(245,197,24,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 8, color: '#f5c518', flexShrink: 0, marginTop: 1 }}>✓</span>
-                        {feature.trim()}
+                        {feature}
                       </li>
                     ))}
                   </ul>
-                  <button className="btn-gold" style={{ width: '100%' }} onClick={() => scrollToSection('contact')}>
+                  <button className="btn-gold" style={{ width: '100%' }} onClick={(e) => { triggerRipple(e); selectPlan(plan); }}>
                     Request Quote →
                   </button>
                 </div>
@@ -710,10 +928,204 @@ export default function Home() {
             )}
           </div>
 
+          {plans.length > 3 && (
+            <div className="text-center" style={{ marginTop: 36 }}>
+              <button
+                className="btn-wire"
+                onClick={(e) => {
+                  triggerRipple(e);
+                  setShowAllPlans(!showAllPlans);
+                }}
+              >
+                {showAllPlans ? "Show Fewer Plans ↑" : "View All Pricing Plans ↓"}
+              </button>
+            </div>
+          )}
+
           <div className="text-center" style={{ marginTop: 56 }}>
-            <button className="btn-wire" onClick={() => scrollToSection('contact')}>
+            <button className="btn-wire" onClick={(e) => { triggerRipple(e); scrollToSection('contact'); }}>
               Need a custom quote? Let&apos;s talk →
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ══════════════════════════════════════
+          ESTIMATOR
+      ══════════════════════════════════════ */}
+      <section id="estimator" className="relative py-32 px-6 overflow-hidden" style={{ background: '#020408' }}>
+        <div className="orb" style={{ width: 450, height: 450, background: '#a855f7', opacity: 0.04, bottom: '10%', right: '-5%' }} />
+        
+        <div className="relative max-w-4xl mx-auto">
+          <div className="text-center mb-16">
+            <span className="section-label">Interactive Quote</span>
+            <h2 className="display" style={{ fontSize: 'clamp(40px, 7vw, 90px)', lineHeight: 0.88, color: 'white', letterSpacing: '-0.02em' }}>
+              COST<br /><span style={{ color: '#f5c518' }}>ESTIMATOR</span>
+            </h2>
+            <p style={{ marginTop: 18, color: 'rgba(255,255,255,0.3)', fontSize: 15 }}>
+              Select platform, scale, and custom modules for an instant calculation.
+            </p>
+          </div>
+
+          <div className="scan-wrap" style={{
+            background: 'linear-gradient(135deg, rgba(245,197,24,0.035), rgba(255,255,255,0.01))',
+            border: '1px solid rgba(245,197,24,0.09)',
+            borderRadius: 20,
+            padding: 'clamp(24px, 4vw, 44px)',
+          }}>
+            <div className="grid md:grid-cols-2 gap-10">
+              {/* Left Side: Inputs */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+                {/* Platform */}
+                <div>
+                  <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>1. Choose Platform</label>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { id: "landing", label: "Landing", icon: "📄" },
+                      { id: "web_app", label: "Web App", icon: "💻" },
+                      { id: "mobile_app", label: "Mobile App", icon: "📱" },
+                    ].map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={(e) => { triggerRipple(e); setEstPlatform(p.id); }}
+                        style={{
+                          padding: '12px 8px', borderRadius: '10px', border: '1px solid',
+                          background: estPlatform === p.id ? 'rgba(245,197,24,0.12)' : 'rgba(255,255,255,0.02)',
+                          borderColor: estPlatform === p.id ? '#f5c518' : 'rgba(255,255,255,0.08)',
+                          color: estPlatform === p.id ? '#f5c518' : 'rgba(255,255,255,0.4)',
+                          fontFamily: 'Outfit', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                          transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6
+                        }}
+                      >
+                        <span style={{ fontSize: 18 }}>{p.icon}</span>
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Scale */}
+                <div>
+                  <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>2. Project Scale</label>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { id: "small", label: "Startup", desc: "Basic scope" },
+                      { id: "medium", label: "Growing", desc: "Custom features" },
+                      { id: "enterprise", label: "Enterprise", desc: "Full scale" },
+                    ].map(s => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={(e) => { triggerRipple(e); setEstScale(s.id); }}
+                        style={{
+                          padding: '10px 6px', borderRadius: '10px', border: '1px solid',
+                          background: estScale === s.id ? 'rgba(245,197,24,0.12)' : 'rgba(255,255,255,0.02)',
+                          borderColor: estScale === s.id ? '#f5c518' : 'rgba(255,255,255,0.08)',
+                          color: estScale === s.id ? '#f5c518' : 'rgba(255,255,255,0.4)',
+                          fontFamily: 'Outfit', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                          transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3
+                        }}
+                      >
+                        {s.label}
+                        <span style={{ fontSize: 8, opacity: 0.5, fontWeight: 400 }}>{s.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Modules Checklist */}
+                <div>
+                  <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>3. Additional Modules</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {[
+                      { id: "auth", label: "User Authentication", icon: "🔒", price: 10000 },
+                      { id: "payment", label: "Payment Gateway Integration", icon: "💳", price: 15000 },
+                      { id: "admin", label: "Admin Control Panel", icon: "🛠", price: 20000 },
+                      { id: "chat", label: "Real-time Support Chat", icon: "💬", price: 12000 },
+                    ].map(m => {
+                      const selected = estFeatures.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={(e) => {
+                            triggerRipple(e);
+                            if (selected) {
+                              setEstFeatures(estFeatures.filter(f => f !== m.id));
+                            } else {
+                              setEstFeatures([...estFeatures, m.id]);
+                            }
+                          }}
+                          style={{
+                            width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1px solid',
+                            background: selected ? 'rgba(245,197,24,0.08)' : 'rgba(255,255,255,0.01)',
+                            borderColor: selected ? 'rgba(245,197,24,0.25)' : 'rgba(255,255,255,0.05)',
+                            color: selected ? 'white' : 'rgba(255,255,255,0.5)',
+                            fontFamily: 'Outfit', fontSize: 12, cursor: 'pointer',
+                            transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: 10
+                          }}
+                        >
+                          <span style={{ fontSize: 14 }}>{m.icon}</span>
+                          <span style={{ fontWeight: 600, flex: 1, textAlign: 'left' }}>{m.label}</span>
+                          <span style={{ fontSize: 11, color: '#f5c518', fontWeight: 800 }}>+ {fmt(m.price)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Side: Total Price Display & CTA */}
+              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', borderLeft: '1px solid rgba(245,197,24,0.08)', paddingLeft: '4vw' }} className="hide-mobile-border">
+                <span style={{ fontSize: 10, letterSpacing: '0.22em', color: 'rgba(255,255,255,0.3)', textTransform: 'uppercase', fontWeight: 700, marginBottom: 8 }}>Estimated Price Quote</span>
+                {(() => {
+                  const original = calculateCost(false);
+                  const final = calculateCost(true);
+                  const hasDiscount = Number(estConfig.offer_discount_pct) > 0 && final.min < original.min;
+
+                  const formatPriceOrRange = (priceObj: { min: number; max: number }) => {
+                    if (estConfig.show_range && priceObj.min !== priceObj.max) {
+                      return `₹${priceObj.min.toLocaleString("en-IN")} – ₹${priceObj.max.toLocaleString("en-IN")}`;
+                    }
+                    return fmt(priceObj.min);
+                  };
+
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, margin: '10px 0' }}>
+                      {hasDiscount && (
+                        <div style={{ fontSize: '15px', color: 'rgba(255,255,255,0.3)', textDecoration: 'line-through', fontFamily: 'Outfit, sans-serif', fontWeight: 500 }}>
+                          {formatPriceOrRange(original)}
+                        </div>
+                      )}
+                      <div style={{ fontFamily: 'Bebas Neue', fontSize: 'clamp(32px, 5vw, 52px)', color: '#f5c518', lineHeight: 1.1, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+                        {formatPriceOrRange(final)}
+                        {hasDiscount && (
+                          <span style={{ fontSize: 10, background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.25)', color: '#4ade80', padding: '3px 8px', borderRadius: 4, fontFamily: 'Outfit', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', marginLeft: 8 }}>
+                            {estConfig.offer_discount_pct}% OFF
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+                <div style={{ width: 44, height: 2, background: '#f5c518', margin: '12px 0 16px' }} />
+                <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, lineHeight: 1.6, textAlign: 'center', maxWidth: 280, marginBottom: 24 }}>
+                  This estimate is calculated dynamically based on baseline costs and complexity parameters.
+                </p>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    triggerRipple(e);
+                    applyEstimate();
+                  }}
+                  className="btn-gold"
+                  style={{ width: '100%', maxWidth: 280 }}
+                >
+                  Apply & Start Project →
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -733,64 +1145,56 @@ export default function Home() {
             </h2>
             <p className={`reveal d2 ${isVisible('contact') ? 'show' : ''}`}
               style={{ marginTop: 18, color: 'rgba(255,255,255,0.3)', fontSize: 15 }}>
-              Tell us about your business. We'll respond within 24 hours.
+              Tell us about your business. We&apos;ll respond within 24 hours.
             </p>
           </div>
 
           <div className={`scan-wrap reveal d2 ${isVisible('contact') ? 'show' : ''}`} style={{
             background: 'linear-gradient(135deg, rgba(245,197,24,0.035), rgba(255,255,255,0.01))',
-            border: '1px solid rgba(245,197,24,0.09)',
+            border: isContactHighlighted ? '1px solid #f5c518' : '1px solid rgba(245,197,24,0.09)',
+            boxShadow: isContactHighlighted ? '0 0 32px rgba(245,197,24,0.18)' : 'none',
             borderRadius: 20,
             padding: 'clamp(28px, 5vw, 52px)',
+            transition: 'all 0.6s cubic-bezier(0.16, 1, 0.3, 1)'
           }}>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const form = e.currentTarget;
-                const formData = new FormData(form);
-                const data = {
-                  name: formData.get("name"),
-                  email: formData.get("email"),
-                  phone: formData.get("phone"),
-                  business_type: formData.get("business_type"),
-                  budget_range: formData.get("budget_range"),
-                  description: formData.get("description"),
-                };
                 const res = await fetch("/api/contact", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(data),
+                  body: JSON.stringify(contactForm),
                 });
                 const successMessage = document.getElementById("success-message");
                 if (res.ok) {
                   if (successMessage) successMessage.classList.remove("hidden");
-                  form.reset();
+                  setContactForm({ name: "", email: "", phone: "", business_type: "", budget_range: "", description: "" });
                 }
               }}
               style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
             >
               <div className="grid md:grid-cols-2 gap-5">
                 {[
-                  { name: 'name', label: 'Full Name', placeholder: 'Hari Krishna Reddy', type: 'text' },
-                  { name: 'email', label: 'Email Address', placeholder: 'Enter your mail', type: 'email' },
-                  { name: 'phone', label: 'Phone Number', placeholder: '+91 9XXX XXXXXX', type: 'text' },
-                  { name: 'business_type', label: 'Business Type', placeholder: 'Retail, Healthcare...', type: 'text' },
+                  { name: 'name', label: 'Full Name', placeholder: 'Hari Krishna Reddy', type: 'text', val: contactForm.name, change: (v: string) => setContactForm(prev => ({ ...prev, name: v })) },
+                  { name: 'email', label: 'Email Address', placeholder: 'Enter your mail', type: 'email', val: contactForm.email, change: (v: string) => setContactForm(prev => ({ ...prev, email: v })) },
+                  { name: 'phone', label: 'Phone Number', placeholder: '+91 9XXX XXXXXX', type: 'text', val: contactForm.phone, change: (v: string) => setContactForm(prev => ({ ...prev, phone: v })) },
+                  { name: 'business_type', label: 'Business Type', placeholder: 'Retail, Healthcare...', type: 'text', val: contactForm.business_type, change: (v: string) => setContactForm(prev => ({ ...prev, business_type: v })) },
                 ].map((f) => (
                   <div key={f.name}>
                     <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.28)', textTransform: 'uppercase', marginBottom: 8, fontWeight: 700 }}>{f.label}</label>
-                    <input name={f.name} type={f.type} placeholder={f.placeholder} required className="input-f" />
+                    <input name={f.name} type={f.type} placeholder={f.placeholder} required value={f.val} onChange={(e) => f.change(e.target.value)} className="input-f" />
                   </div>
                 ))}
               </div>
 
               <div>
                 <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.28)', textTransform: 'uppercase', marginBottom: 8, fontWeight: 700 }}>Budget Range (₹)</label>
-                <input name="budget_range" placeholder="E.g. ₹50,000 – ₹2,00,000" required className="input-f" />
+                <input name="budget_range" placeholder="E.g. ₹50,000 – ₹2,00,000" required value={contactForm.budget_range} onChange={(e) => setContactForm(prev => ({ ...prev, budget_range: e.target.value }))} className="input-f" />
               </div>
 
               <div>
                 <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.28)', textTransform: 'uppercase', marginBottom: 8, fontWeight: 700 }}>Project Description</label>
-                <textarea name="description" placeholder="Tell us your project goals, key features, and timeline..." rows={5} required className="input-f" style={{ resize: 'vertical' }} />
+                <textarea name="description" placeholder="Tell us your project goals, key features, and timeline..." rows={5} required value={contactForm.description} onChange={(e) => setContactForm(prev => ({ ...prev, description: e.target.value }))} className="input-f" style={{ resize: 'vertical' }} />
               </div>
 
               <div className="flex flex-col sm:flex-row gap-4">
@@ -848,9 +1252,20 @@ export default function Home() {
               </button>
             ))}
           </div>
-          <p style={{ color: 'rgba(255,255,255,0.14)', fontSize: 11 }}>
-            © {new Date().getFullYear()} VISHKARAA. All rights reserved.
-          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <p style={{ color: 'rgba(255,255,255,0.14)', fontSize: 11, margin: 0 }}>
+              © {new Date().getFullYear()} VISHKARAA. All rights reserved.
+            </p>
+            <div style={{ display: 'flex', gap: 12 }}>
+              <Link href="/privacy" style={{ color: 'rgba(255,255,255,0.22)', fontSize: 10, textDecoration: 'none', fontWeight: 600 }} className="footer-legal-link">
+                Privacy Policy
+              </Link>
+              <span style={{ color: 'rgba(255,255,255,0.1)', fontSize: 10 }}>•</span>
+              <Link href="/terms" style={{ color: 'rgba(255,255,255,0.22)', fontSize: 10, textDecoration: 'none', fontWeight: 600 }} className="footer-legal-link">
+                Terms of Service
+              </Link>
+            </div>
+          </div>
         </div>
       </footer>
     </>
