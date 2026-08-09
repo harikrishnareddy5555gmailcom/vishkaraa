@@ -4,6 +4,8 @@ import Link from 'next/link';
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
 import { useHaptics } from "@/hooks/useHaptics";
+import AiEstimatorChat from "@/components/AiEstimatorChat";
+import { generateEstimatePDF } from "@/utils/pdfGenerator";
 
 export default function Home() {
   const [plans, setPlans] = useState<any[]>([]);
@@ -19,6 +21,7 @@ export default function Home() {
   const [estPlatform, setEstPlatform] = useState("web_app");
   const [estScale, setEstScale] = useState("medium");
   const [estFeatures, setEstFeatures] = useState<string[]>(["auth", "admin"]);
+  const [customFeatures, setCustomFeatures] = useState<any[]>([]);
   const [estConfig, setEstConfig] = useState<any>({
     landing_price: 15000,
     web_app_price: 50000,
@@ -74,8 +77,15 @@ export default function Home() {
     if (estFeatures.includes("admin")) additions += Number(estConfig.admin_price) || 0;
     if (estFeatures.includes("chat")) additions += Number(estConfig.chat_price) || 0;
 
-    let finalMin = minBase * multiplier + additions;
-    let finalMax = maxBase * multiplier + additions;
+    let customMin = 0;
+    let customMax = 0;
+    customFeatures.forEach(f => {
+      customMin += Number(f.minPrice) || 0;
+      customMax += Number(f.maxPrice) || 0;
+    });
+
+    let finalMin = minBase * multiplier + additions + customMin;
+    let finalMax = maxBase * multiplier + additions + customMax;
 
     if (isDiscounted && Number(estConfig.offer_discount_pct) > 0) {
       const discountPct = Number(estConfig.offer_discount_pct) / 100;
@@ -112,13 +122,16 @@ export default function Home() {
       ? `₹${min.toLocaleString("en-IN")} – ₹${max.toLocaleString("en-IN")}`
       : `₹${min.toLocaleString("en-IN")}`;
 
+    const customFeaturesText = customFeatures.map(f => f.name).join(", ");
+    const fullDescription = `I want to build a ${platformLabel} (Scale: ${estScale}). Selected modules: ${featuresLabel || "None"}.${customFeaturesText ? " Custom AI Features: " + customFeaturesText + "." : ""} Estimated quote: ${rangeStr}.`;
+
     setContactForm({
-      name: contactForm.name,
-      email: contactForm.email,
-      phone: contactForm.phone,
+      name: contactForm.name || "",
+      email: contactForm.email || "",
+      phone: contactForm.phone || "",
       business_type: platformLabel || "",
       budget_range: rangeStr,
-      description: `I want to build a ${platformLabel} (Scale: ${estScale}). Selected modules: ${featuresLabel || "None"}. Estimated quote: ${rangeStr}.`
+      description: fullDescription
     });
 
     setIsContactHighlighted(true);
@@ -1074,6 +1087,12 @@ export default function Home() {
                     })}
                   </div>
                 </div>
+
+                {/* AI Custom Pricing Chat Assistant */}
+                <div style={{ marginTop: 24 }}>
+                  <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>4. Add Custom Features (AI Assistant)</label>
+                  <AiEstimatorChat onCustomFeaturesUpdate={setCustomFeatures} />
+                </div>
               </div>
 
               {/* Right Side: Total Price Display & CTA */}
@@ -1120,9 +1139,44 @@ export default function Home() {
                     applyEstimate();
                   }}
                   className="btn-gold"
-                  style={{ width: '100%', maxWidth: 280 }}
+                  style={{ width: '100%', maxWidth: 280, marginBottom: 12 }}
                 >
                   Apply & Start Project →
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    triggerRipple(e);
+                    const cost = calculateCost(true);
+                    
+                    const platformLabel = {
+                      landing: "Single-Page / Landing Page",
+                      web_app: "Custom Web Application",
+                      mobile_app: "Native Mobile App (Android/iOS)"
+                    }[estPlatform] || "Custom System";
+
+                    const standardModules = estFeatures.map(f => {
+                      return {
+                        auth: "User Authentication Setup",
+                        payment: "Payment Gateways Integration",
+                        admin: "Admin Control Panel Interface",
+                        chat: "Real-time Support Chat Core"
+                      }[f] || f;
+                    });
+
+                    generateEstimatePDF({
+                      platform: platformLabel,
+                      scale: estScale,
+                      standards: standardModules,
+                      customs: customFeatures,
+                      totalMin: cost.min,
+                      totalMax: cost.max
+                    });
+                  }}
+                  className="btn-wire"
+                  style={{ width: '100%', maxWidth: 280 }}
+                >
+                  Download PDF Estimate 📥
                 </button>
               </div>
             </div>

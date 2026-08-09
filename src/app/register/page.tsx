@@ -364,6 +364,24 @@ export default function Register() {
         <div className="orb drift2" style={{ width: 400, height: 400, background: '#a855f7', opacity: 0.06, bottom: '-20%', left: '-10%' }} />
 
         <div className="card">
+          <Link href="/" style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            color: "rgba(255,255,255,0.35)",
+            textDecoration: "none",
+            fontSize: 11,
+            fontWeight: 700,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            marginBottom: 28,
+            transition: "color 0.2s"
+          }}
+          onMouseEnter={(e) => e.currentTarget.style.color = "#f5c518"}
+          onMouseLeave={(e) => e.currentTarget.style.color = "rgba(255,255,255,0.35)"}
+          >
+            ← Back to website
+          </Link>
           {/* Brand */}
           <div className="brand">
             <div className="brand-name">VISH<span>KARAA</span></div>

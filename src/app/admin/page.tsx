@@ -95,7 +95,8 @@ export default function AdminDashboard() {
     chat_price: 12000,
     offer_discount_pct: 0,
     show_range: true,
-    price_locked: false
+    price_locked: false,
+    ai_prompt: ""
   });
 
   // Payment form
@@ -1594,6 +1595,39 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-head">AI Custom Estimator Settings</div>
+                  <div style={{ padding: "20px 22px" }}>
+                    <div className="field" style={{ margin: 0 }}>
+                      <label style={{ display: "block", fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(255,255,255,0.3)", marginBottom: 8 }}>
+                        AI Agent Instruction Prompt
+                      </label>
+                      <textarea
+                        disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                        value={estConfig.ai_prompt || ""}
+                        onChange={e => setEstConfig({ ...estConfig, ai_prompt: e.target.value })}
+                        placeholder="E.g. You are the official Vishkaraa AI Project Estimator. Quote realistic agency pricing..."
+                        rows={8}
+                        style={{
+                          width: "100%",
+                          padding: "14px 18px",
+                          background: "rgba(255,255,255,0.03)",
+                          border: "1px solid rgba(245,197,24,0.1)",
+                          borderRadius: 8,
+                          color: "white",
+                          fontFamily: "'Outfit', sans-serif",
+                          fontSize: 14,
+                          outline: "none",
+                          resize: "vertical"
+                        }}
+                      />
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6 }}>
+                        These instructions guide the AI Estimator Chatbot on how to interact, price custom features, and answer customer questions.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   className="btn-gold-full"
                   disabled={estConfig.price_locked && profile.role !== "super_admin"}
@@ -1612,7 +1646,8 @@ export default function AdminDashboard() {
                         admin_price: estConfig.admin_price,
                         chat_price: estConfig.chat_price,
                         offer_discount_pct: estConfig.offer_discount_pct,
-                        show_range: estConfig.show_range
+                        show_range: estConfig.show_range,
+                        ai_prompt: estConfig.ai_prompt
                       })
                       .eq("id", "00000000-0000-0000-0000-000000000001");
                     if (!error) {
