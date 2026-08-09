@@ -4,11 +4,14 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import InlineMessage from "@/components/InlineMessage";
 
 export default function Login() {
   const router = useRouter();
   const [form, setForm] = useState({ email: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error" | "warning">("success");
   const [showPass, setShowPass] = useState(false);
 
   const handleChange = (e: any) => {
@@ -25,7 +28,8 @@ export default function Login() {
     });
 
     if (error) {
-      alert("Invalid credentials");
+      setMessageType("error");
+      setMessage("Invalid email or password");
       setLoading(false);
       return;
     }
@@ -33,7 +37,8 @@ export default function Login() {
     const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
-      alert("User session error");
+      setMessageType("error");
+      setMessage("User session error");
       setLoading(false);
       return;
     }
@@ -45,7 +50,9 @@ export default function Login() {
       .single();
 
     if (profileError || !profile) {
-      alert("Profile not found");
+
+      setMessageType("error");
+      setMessage("Profile not found");
       setLoading(false);
       return;
     }
@@ -349,6 +356,13 @@ export default function Login() {
           <div className="title">WELCOME<br /><span>BACK</span></div>
           <div className="subtitle">Sign in to your account to continue</div>
           <div className="divider" />
+          {message && (
+            <InlineMessage
+              type={messageType}
+              message={message}
+              onClose={() => setMessage("")}
+            />
+          )}
 
           <form onSubmit={handleSubmit}>
             <div className="field">
