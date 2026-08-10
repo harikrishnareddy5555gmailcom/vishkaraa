@@ -1,3 +1,4 @@
+export const dynamic = "force-static";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { createClient } from "@supabase/supabase-js";
@@ -41,13 +42,11 @@ export async function POST(req: Request) {
       .single();
 
     if (error) {
-      console.error("Error inserting callback request:", error);
       return NextResponse.json({ error: "Failed to record callback request" }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, callback: data });
   } catch (error: any) {
-    console.error("Callback API Error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

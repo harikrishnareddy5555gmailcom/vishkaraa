@@ -35,7 +35,8 @@ export default function CallbackWidget() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phone || phone.trim().length < 8) {
+    const phoneRegex = /^[+]?[0-9\s\-()]{8,20}$/;
+    if (!phone || !phoneRegex.test(phone.trim())) {
       alert("Please enter a valid phone number.");
       return;
     }
@@ -45,23 +46,14 @@ export default function CallbackWidget() {
       // Get current auth session if any
       const { data: { session } } = await supabase.auth.getSession();
       
-      const headers: HeadersInit = {
-        "Content-Type": "application/json",
-      };
-      if (session?.access_token) {
-        headers["Authorization"] = `Bearer ${session.access_token}`;
-      }
-
-      const response = await fetch("/api/callbacks", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          phone: phone.trim(),
-          page_url: window.location.href,
-        }),
+      const { error } = await supabase.from("lead_callbacks").insert({
+        phone: phone.trim(),
+        email: session?.user?.email || null,
+        page_url: window.location.href,
+        status: "pending",
       });
 
-      if (response.ok) {
+      if (!error) {
         setSubmitted(true);
         localStorage.setItem("vishkaraa_callback_submitted", "true");
         // Fade out widget after 3 seconds on success
@@ -73,7 +65,6 @@ export default function CallbackWidget() {
         alert("Something went wrong. Please try again.");
       }
     } catch (err) {
-      console.error("Callback submission error:", err);
       alert("Network error. Please try again.");
     } finally {
       setSubmitting(false);

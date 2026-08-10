@@ -1,3 +1,4 @@
+export const dynamic = "force-static";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { Resend } from "resend";
@@ -16,7 +17,6 @@ export async function GET(req: Request) {
       .eq("reminder_sent", false);
 
     if (error) {
-      console.error("Database query error in reminders cron:", error);
       return NextResponse.json({ error: "Failed to fetch reminders" }, { status: 500 });
     }
 
@@ -125,13 +125,11 @@ export async function GET(req: Request) {
 
         sentCount++;
       } catch (emailErr) {
-        console.error(`Failed to send email for callback ID ${callback.id}:`, emailErr);
       }
     }
 
     return NextResponse.json({ success: true, processed: pendingCallbacks.length, sent: sentCount });
   } catch (error: any) {
-    console.error("Reminders Cron API Error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
