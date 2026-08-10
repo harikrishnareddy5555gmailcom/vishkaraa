@@ -60,6 +60,18 @@ export default function AdminDashboard() {
   const [featureChanges, setFeatureChanges] = useState<any[]>([]);
   const [milestones, setMilestones] = useState<any[]>([]);
   const [projectMessages, setProjectMessages] = useState<any[]>([]);
+  
+  // Tracking & Callback states
+  const [pageViews, setPageViews] = useState<any[]>([]);
+  const [leadCallbacks, setLeadCallbacks] = useState<any[]>([]);
+  const [pageViewSearch, setPageViewSearch] = useState("");
+  const [visitorLogsMode, setVisitorLogsMode] = useState<"unique" | "all">("unique");
+  const [callbackSearch, setCallbackSearch] = useState("");
+  const [callbackModal, setCallbackModal] = useState<{ open: boolean; callback: any }>({ open: false, callback: null });
+  const [callbackNotes, setCallbackNotes] = useState("");
+  const [callbackStatus, setCallbackStatus] = useState("pending");
+  const [callbackReminder, setCallbackReminder] = useState("");
+  const [callbackSaving, setCallbackSaving] = useState(false);
 
   // UI state
   const [activeTab, setActiveTab]       = useState("overview");
@@ -191,6 +203,8 @@ export default function AdminDashboard() {
       { data: allFeatureChanges },
       { data: allMilestones },
       { data: eConfig },
+      { data: allPageViews },
+      { data: allCallbacks },
     ] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("inquiries").select("*").order("created_at", { ascending: false }),
@@ -202,6 +216,8 @@ export default function AdminDashboard() {
       supabase.from("project_feature_changes").select("*").order("created_at", { ascending: false }),
       supabase.from("project_milestones").select("*").order("due_date", { ascending: true }),
       supabase.from("estimator_config").select("*").eq("id", "00000000-0000-0000-0000-000000000001").maybeSingle(),
+      supabase.from("page_views").select("*").order("created_at", { ascending: false }),
+      supabase.from("lead_callbacks").select("*").order("created_at", { ascending: false }),
     ]);
 
     const thisWeek = new Date(); thisWeek.setDate(thisWeek.getDate() - 7);
@@ -221,11 +237,65 @@ export default function AdminDashboard() {
     setPayments(allPayments || []);
     setFeatureChanges(allFeatureChanges || []);
     setMilestones(allMilestones || []);
+    setPageViews(allPageViews || []);
+    setLeadCallbacks(allCallbacks || []);
     if (eConfig) setEstConfig(eConfig);
     setLoading(false);
   }, [router]);
 
-  useEffect(() => { loadAdminData(); }, [loadAdminData]);
+  useEffect(() => {
+    loadAdminData();
+
+    // Polling fallback to guarantee updates every 3 seconds even if replication is disabled
+    const pollInterval = setInterval(() => {
+      loadAdminData();
+    }, 3000);
+
+    // 1. Subscribe to real-time updates for page views
+    const pageViewChannel = supabase
+      .channel("public-page-views")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "page_views" },
+        (payload) => {
+          setPageViews((prev) => {
+            if (prev.some((pv) => pv.id === payload.new.id)) return prev;
+            return [payload.new, ...prev];
+          });
+        }
+      )
+      .subscribe();
+
+    // 2. Subscribe to real-time updates for lead callbacks
+    const callbacksChannel = supabase
+      .channel("public-lead-callbacks")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "lead_callbacks" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            setLeadCallbacks((prev) => {
+              if (prev.some((c) => c.id === payload.new.id)) return prev;
+              return [payload.new, ...prev];
+            });
+          } else if (payload.eventType === "UPDATE") {
+            setLeadCallbacks((prev) =>
+              prev.map((c) => (c.id === payload.new.id ? payload.new : c))
+            );
+          } else if (payload.eventType === "DELETE") {
+            setLeadCallbacks((prev) => prev.filter((c) => c.id !== payload.old.id));
+          }
+        }
+      )
+      .subscribe();
+
+    // Clean up subscriptions on unmount
+    return () => {
+      clearInterval(pollInterval);
+      supabase.removeChannel(pageViewChannel);
+      supabase.removeChannel(callbacksChannel);
+    };
+  }, [loadAdminData]);
 
   // ─── Actions ───────────────────────────────────────────────────────────────
 
@@ -280,26 +350,46 @@ export default function AdminDashboard() {
       .from("inquiries").update({ status: newStatus }).eq("id", id).select().single();
     if (error) { alert(error.message); return; }
 
-    // const projectStages = ["in_progress", "design", "development", "review", "completed"];
-    // if (projectStages.includes(newStatus)) {
-    //   const { data: existingProject } = await supabase
-    //     .from("projects").select("*").eq("inquiry_id", id).maybeSingle();
-
-    //   if (!existingProject) {
-    //     await supabase.from("projects").insert({
-    //       inquiry_id:   id,
-    //       user_id:      updatedInquiry.user_id,
-    //       title:        updatedInquiry.business_type,
-    //       description:  updatedInquiry.description,
-    //       status:       "planning",
-    //       progress:     0,
-    //       total_price:  0,
-    //       is_completed: false,
-    //     });
-    //   }
-    // }
     await logActivity(profile.id, "update_inquiry_status", { inquiry_id: id, new_status: newStatus });
     loadAdminData();
+  };
+
+  const openCallbackModal = (callback: any) => {
+    setCallbackModal({ open: true, callback });
+    setCallbackNotes(callback.admin_notes || "");
+    setCallbackStatus(callback.status || "pending");
+    setCallbackReminder(callback.reminder_at ? new Date(callback.reminder_at).toISOString().slice(0, 16) : "");
+  };
+
+  const saveCallbackLead = async () => {
+    if (!callbackModal.callback) return;
+    setCallbackSaving(true);
+    try {
+      const formattedReminder = callbackReminder ? new Date(callbackReminder).toISOString() : null;
+      const shouldResetSent = formattedReminder && formattedReminder !== callbackModal.callback.reminder_at;
+
+      const { error } = await supabase
+        .from("lead_callbacks")
+        .update({
+          admin_notes: callbackNotes,
+          status: callbackStatus,
+          reminder_at: formattedReminder,
+          ...(shouldResetSent ? { reminder_sent: false } : {})
+        })
+        .eq("id", callbackModal.callback.id);
+
+      if (error) {
+        alert("❌ Failed to update callback: " + error.message);
+      } else {
+        setCallbackModal({ open: false, callback: null });
+        await logActivity(profile.id, "update_callback_lead", { callback_id: callbackModal.callback.id, status: callbackStatus });
+        loadAdminData();
+      }
+    } catch (err: any) {
+      alert("❌ Error: " + err.message);
+    } finally {
+      setCallbackSaving(false);
+    }
   };
 
   const deleteInquiry = async (id: string) => {
@@ -564,10 +654,12 @@ export default function AdminDashboard() {
     { id: "overview",  label: "Overview",  icon: "📊" },
     { id: "users",     label: "Users",     icon: "👥" },
     { id: "inquiries", label: "Inquiries", icon: "📋" },
+    { id: "callbacks", label: "Callbacks", icon: "📞" },
     { id: "projects",  label: "Projects",  icon: "🚀" },
     { id: "pricing",   label: "Pricing",   icon: "💰" },
     { id: "estimator", label: "Estimator", icon: "⚙️" },
     { id: "blog",      label: "Blog",      icon: "📝" },
+    { id: "tracking",  label: "Page Views",icon: "👁" },
   ];
 
   if (loading) return <Loader />;
@@ -585,6 +677,20 @@ export default function AdminDashboard() {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700;900&display=swap');
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        @keyframes pulse {
+          0% { transform: scale(0.9); opacity: 0.6; box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); }
+          70% { transform: scale(1.1); opacity: 1; box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); }
+          100% { transform: scale(0.9); opacity: 0.6; box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+        }
+        .live-indicator-dot {
+          display: inline-block;
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #22c55e;
+          animation: pulse 2s infinite;
+        }
 
         .admin-root { font-family: 'Outfit', sans-serif; min-height: 100vh; background: #020408; color: white; }
 
@@ -949,9 +1055,11 @@ export default function AdminDashboard() {
                 {t.label}
                 {t.id === "users"     && <span className="tab-count">{users.length}</span>}
                 {t.id === "inquiries" && <span className="tab-count">{activeInquiries.length}</span>}
+                {t.id === "callbacks" && <span className="tab-count">{leadCallbacks.filter(c => c.status === "pending").length}</span>}
                 {t.id === "projects"  && <span className="tab-count">{projects.length}</span>}
                 {t.id === "pricing"   && <span className="tab-count">{plans.length}</span>}
                 {t.id === "blog"      && <span className="tab-count">{blogs.length}</span>}
+                {t.id === "tracking"  && <span className="tab-count">{pageViews.length}</span>}
               </button>
             ))}
 
@@ -1787,9 +1895,497 @@ export default function AdminDashboard() {
               </div>
             )}
 
+            {/* ── CALLBACKS ── */}
+            {activeTab === "callbacks" && (
+              <div>
+                <div className="page-header">
+                  <div>
+                    <div className="page-title">GUEST <span>CALLBACKS</span></div>
+                    <div className="page-sub">Manage callback requests, log client calls, set reminders</div>
+                  </div>
+                </div>
+                <div className="search-wrap">
+                  <span className="search-icon">🔍</span>
+                  <input className="search-input" placeholder="Search callback phone number or email..." value={callbackSearch} onChange={e => setCallbackSearch(e.target.value)} />
+                </div>
+                <div className="panel">
+                  <div className="panel-head">Callback Leads <span className="count-pill">{leadCallbacks.length}</span></div>
+                  {leadCallbacks.filter(c => !callbackSearch || c.phone?.includes(callbackSearch) || c.email?.toLowerCase().includes(callbackSearch.toLowerCase())).length === 0 && (
+                    <div className="empty-msg">No callback requests found</div>
+                  )}
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
+                      <thead>
+                        <tr style={{ background: "rgba(255,255,255,0.02)", textAlign: "left" }}>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Phone</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Email</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Page Context</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Status</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Reminder</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Date Request</th>
+                          <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leadCallbacks
+                          .filter(c => !callbackSearch || c.phone?.includes(callbackSearch) || c.email?.toLowerCase().includes(callbackSearch.toLowerCase()))
+                          .map(c => {
+                            let path = "Unknown";
+                            try {
+                              if (c.page_url) {
+                                path = new URL(c.page_url).pathname;
+                              }
+                            } catch {}
+
+                            const statusColors: Record<string, string> = {
+                              pending: "#f5c518",
+                              called: "#3b82f6",
+                              completed: "#10b981",
+                              no_answer: "#f97316",
+                              cancelled: "#6b7280"
+                            };
+
+                            return (
+                              <tr key={c.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                                <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 700, color: "#f5c518" }}>{c.phone}</td>
+                                <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.6)" }}>{c.email || "—"}</td>
+                                <td style={{ padding: "14px 16px", fontSize: 12, color: "#60a5fa" }} title={c.page_url}>
+                                  {c.page_url ? <a href={c.page_url} target="_blank" rel="noreferrer" style={{ color: "#60a5fa", textDecoration: "none" }}>{path}</a> : "—"}
+                                </td>
+                                <td style={{ padding: "14px 16px" }}>
+                                  <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase", padding: "3px 8px", borderRadius: 4, background: `${statusColors[c.status || "pending"]}15`, color: statusColors[c.status || "pending"], border: `1px solid ${statusColors[c.status || "pending"]}25` }}>
+                                    {c.status || "pending"}
+                                  </span>
+                                </td>
+                                <td style={{ padding: "14px 16px", fontSize: 12 }}>
+                                  {c.reminder_at ? (
+                                    <span style={{ color: c.reminder_sent ? "rgba(255,255,255,0.25)" : "#c084fc" }}>
+                                      {c.reminder_sent ? "✓ " : "⏰ "}
+                                      {new Date(c.reminder_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: "rgba(255,255,255,0.15)" }}>—</span>
+                                  )}
+                                </td>
+                                <td style={{ padding: "14px 16px", fontSize: 11, color: "rgba(255,255,255,0.3)" }}>
+                                  {new Date(c.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                                </td>
+                                <td style={{ padding: "14px 16px" }}>
+                                  <button className="btn-action btn-gold" onClick={() => openCallbackModal(c)}>📞 Manage</button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── VISITOR TRACKING ── */}
+            {activeTab === "tracking" && (() => {
+              // 1. Calculate active visitors in the last 5 minutes
+              const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
+              const activeNowViews = pageViews.filter(pv => new Date(pv.created_at) >= fiveMinsAgo);
+              const activeNowCount = Array.from(new Set(activeNowViews.map(pv => pv.ip_address))).length;
+
+              // 2. Calculate views today (since midnight local time)
+              const startOfToday = new Date();
+              startOfToday.setHours(0, 0, 0, 0);
+              const todayViews = pageViews.filter(pv => new Date(pv.created_at) >= startOfToday);
+              const viewsTodayCount = todayViews.length;
+
+              // 3. Calculate unique visitors today
+              const uniqueTodayCount = Array.from(new Set(todayViews.map(pv => pv.ip_address))).length;
+
+              // 4. Calculate top pages today
+              const topPagesTodayCounts: Record<string, number> = {};
+              todayViews.forEach(pv => {
+                topPagesTodayCounts[pv.page_path] = (topPagesTodayCounts[pv.page_path] || 0) + 1;
+              });
+              const sortedTopPagesToday = Object.entries(topPagesTodayCounts)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 5);
+
+              // 5. Calculate top pages all-time
+              const topPagesAllTimeCounts: Record<string, number> = {};
+              pageViews.forEach(pv => {
+                topPagesAllTimeCounts[pv.page_path] = (topPagesAllTimeCounts[pv.page_path] || 0) + 1;
+              });
+              const sortedTopPagesAllTime = Object.entries(topPagesAllTimeCounts)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 5);
+
+              return (
+                <div>
+                  <div className="page-header">
+                    <div>
+                      <div className="page-title">VISITOR <span>TRACKING</span></div>
+                      <div className="page-sub">Real-time page views, traffic referrers, browser and device statistics</div>
+                    </div>
+                  </div>
+
+                  {/* Tracking stats overview - 5 Columns */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 20 }}>
+                    <div className="stat-card gold">
+                      <div className="stat-icon">👁</div>
+                      <div className="stat-num">{pageViews.length}</div>
+                      <div className="stat-label">Total Views</div>
+                    </div>
+                    <div className="stat-card blue">
+                      <div className="stat-icon">👥</div>
+                      <div className="stat-num">{Array.from(new Set(pageViews.map(pv => pv.ip_address))).length}</div>
+                      <div className="stat-label">Unique IPs</div>
+                    </div>
+                    <div className="stat-card green">
+                      <div className="stat-icon">📅</div>
+                      <div className="stat-num">{viewsTodayCount}</div>
+                      <div className="stat-label">Views Today</div>
+                    </div>
+                    <div className="stat-card teal">
+                      <div className="stat-icon">👤</div>
+                      <div className="stat-num">{uniqueTodayCount}</div>
+                      <div className="stat-label">Unique Today</div>
+                    </div>
+                    <div className="stat-card purple" style={{ position: "relative" }}>
+                      <div style={{ position: "absolute", top: 12, right: 12 }} className="live-indicator-dot" />
+                      <div className="stat-icon" style={{ display: "flex", alignItems: "center" }}>📡</div>
+                      <div className="stat-num">{activeNowCount}</div>
+                      <div className="stat-label" style={{ color: "#22c55e", fontWeight: 700 }}>Active Online</div>
+                    </div>
+                  </div>
+
+                  {/* Top pages table - Today vs All-time split panel */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16, marginBottom: 20 }}>
+                    {/* Today */}
+                    <div className="panel">
+                      <div className="panel-head">Top Pages Today</div>
+                      <div style={{ padding: "20px 22px" }}>
+                        {sortedTopPagesToday.length === 0 ? (
+                          <div className="empty-msg" style={{ padding: "24px 0" }}>No views recorded today</div>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                            {sortedTopPagesToday.map(([path, count], idx) => (
+                              <div key={path} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.04)", borderRadius: 8 }}>
+                                <span style={{ fontSize: 13, color: "#60a5fa", fontFamily: "monospace" }}>#{idx + 1} {path}</span>
+                                <span style={{ fontSize: 12, fontWeight: 800, color: "#f5c518", background: "rgba(245,197,24,0.1)", padding: "2px 8px", borderRadius: 10 }}>{count} views</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* All-time */}
+                    <div className="panel">
+                      <div className="panel-head">Top Pages All-Time</div>
+                      <div style={{ padding: "20px 22px" }}>
+                        {sortedTopPagesAllTime.length === 0 ? (
+                          <div className="empty-msg" style={{ padding: "24px 0" }}>No views recorded yet</div>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                            {sortedTopPagesAllTime.map(([path, count], idx) => (
+                              <div key={path} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.04)", borderRadius: 8 }}>
+                                <span style={{ fontSize: 13, color: "#a855f7", fontFamily: "monospace" }}>#{idx + 1} {path}</span>
+                                <span style={{ fontSize: 12, fontWeight: 800, color: "#f5c518", background: "rgba(245,197,24,0.1)", padding: "2px 8px", borderRadius: 10 }}>{count} views</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mode Selector and Search Bar */}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button 
+                        onClick={() => setVisitorLogsMode("unique")}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          background: visitorLogsMode === "unique" ? "rgba(245,197,24,0.15)" : "rgba(255,255,255,0.02)",
+                          border: `1px solid ${visitorLogsMode === "unique" ? "#f5c518" : "rgba(255,255,255,0.06)"}`,
+                          color: visitorLogsMode === "unique" ? "#f5c518" : "rgba(255,255,255,0.5)",
+                          transition: "all 0.2s"
+                        }}
+                      >
+                        👤 Unique Visitors Only
+                      </button>
+                      <button 
+                        onClick={() => setVisitorLogsMode("all")}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          background: visitorLogsMode === "all" ? "rgba(245,197,24,0.15)" : "rgba(255,255,255,0.02)",
+                          border: `1px solid ${visitorLogsMode === "all" ? "#f5c518" : "rgba(255,255,255,0.06)"}`,
+                          color: visitorLogsMode === "all" ? "#f5c518" : "rgba(255,255,255,0.5)",
+                          transition: "all 0.2s"
+                        }}
+                      >
+                        📋 All Page Views ({pageViews.length})
+                      </button>
+                    </div>
+
+                    <div className="search-wrap" style={{ margin: 0, width: "100%", maxWidth: 320 }}>
+                      <span className="search-icon">🔍</span>
+                      <input className="search-input" placeholder="Search page path, IP, or email..." value={pageViewSearch} onChange={e => setPageViewSearch(e.target.value)} />
+                    </div>
+                  </div>
+
+                  {/* Visitor Logs Panel */}
+                  <div className="panel">
+                    <div className="panel-head">
+                      {visitorLogsMode === "unique" ? "Unique Visitors List" : "Raw Visitor Logs"}
+                    </div>
+
+                    {visitorLogsMode === "unique" ? (() => {
+                      // Group pageViews by unique visitor (using email if logged in, otherwise IP)
+                      const uniqueMap = new Map<string, {
+                        id: string;
+                        ip_address: string;
+                        email: string | null;
+                        user_id: string | null;
+                        page_paths: string[];
+                        user_agent: string;
+                        referrer: string;
+                        created_at: string;
+                        total_views: number;
+                      }>();
+
+                      // pageViews is sorted newest first.
+                      pageViews.forEach(pv => {
+                        const key = pv.email ? pv.email : pv.ip_address;
+                        const existing = uniqueMap.get(key);
+                        if (existing) {
+                          existing.total_views += 1;
+                          if (!existing.page_paths.includes(pv.page_path)) {
+                            existing.page_paths.push(pv.page_path);
+                          }
+                        } else {
+                          uniqueMap.set(key, {
+                            id: pv.id,
+                            ip_address: pv.ip_address,
+                            email: pv.email,
+                            user_id: pv.user_id,
+                            page_paths: [pv.page_path],
+                            user_agent: pv.user_agent,
+                            referrer: pv.referrer,
+                            created_at: pv.created_at,
+                            total_views: 1
+                          });
+                        }
+                      });
+
+                      const uniqueList = Array.from(uniqueMap.values()).filter(v => {
+                        if (!pageViewSearch) return true;
+                        const query = pageViewSearch.toLowerCase();
+                        return (
+                          v.email?.toLowerCase().includes(query) ||
+                          v.ip_address?.includes(query) ||
+                          v.page_paths.some(p => p.toLowerCase().includes(query))
+                        );
+                      });
+
+                      if (uniqueList.length === 0) {
+                        return <div className="empty-msg">No matching visitors found</div>;
+                      }
+
+                      return (
+                        <div style={{ overflowX: "auto" }}>
+                          <table className="table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 700 }}>
+                            <thead>
+                              <tr style={{ background: "rgba(255,255,255,0.02)", textAlign: "left" }}>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Identity</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Recent Paths</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>IP Address</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Device</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Browser</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Views</th>
+                                <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Last Active</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {uniqueList.map(v => {
+                                let browser = "Unknown";
+                                const ua = v.user_agent || "";
+                                if (ua.includes("Firefox")) browser = "Firefox 🦊";
+                                else if (ua.includes("Edg/") || ua.includes("Edge") || ua.includes("EdgA") || ua.includes("EdgiOS")) browser = "Edge 🌀";
+                                else if (ua.includes("Chrome")) browser = "Chrome 🌐";
+                                else if (ua.includes("Safari")) browser = "Safari 🧭";
+                                else if (ua.includes("Postman")) browser = "Postman 🚀";
+                                else browser = ua.slice(0, 18) + "...";
+
+                                let device = "Desktop 💻";
+                                if (/Mobi|Android|iPhone|iPad/i.test(ua)) {
+                                  device = "Mobile 📱";
+                                } else if (/Tablet/i.test(ua)) {
+                                  device = "Tablet 📟";
+                                }
+
+                                const isLive = new Date(v.created_at) >= fiveMinsAgo;
+
+                                return (
+                                  <tr key={v.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", background: isLive ? "rgba(34,197,94,0.015)" : "none" }}>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: v.email ? 700 : 400, color: v.email ? "#4ade80" : "rgba(255,255,255,0.4)" }}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                        {v.email ? v.email : "Guest Visitor"}
+                                        {isLive && <span className="live-indicator-dot" title="Active Online Right Now" />}
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13 }}>
+                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                                        <span style={{ color: "#60a5fa", fontFamily: "monospace", fontSize: 12 }}>{v.page_paths[0]}</span>
+                                        {v.page_paths.length > 1 && (
+                                          <span 
+                                            title={v.page_paths.join(" ➔ ")} 
+                                            style={{ fontSize: 10, background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.4)", padding: "2px 6px", borderRadius: 4, cursor: "help" }}
+                                          >
+                                            +{v.page_paths.length - 1} pages
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>{v.ip_address}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>{device}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 12, color: "rgba(255,255,255,0.4)" }} title={v.user_agent}>{browser}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "#f5c518", fontWeight: 700 }}>{v.total_views}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 11, color: isLive ? "#22c55e" : "rgba(255,255,255,0.25)", fontWeight: isLive ? 600 : 400 }}>
+                                      {new Date(v.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })() : (
+                      <div style={{ overflowX: "auto" }}>
+                        <table className="table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 700 }}>
+                          <thead>
+                            <tr style={{ background: "rgba(255,255,255,0.02)", textAlign: "left" }}>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Identity</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Page Path</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>IP Address</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Device</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Browser</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Referrer</th>
+                              <th style={{ padding: "12px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>Time</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pageViews
+                              .filter(pv => !pageViewSearch || pv.page_path?.toLowerCase().includes(pageViewSearch.toLowerCase()) || pv.ip_address?.includes(pageViewSearch) || pv.email?.toLowerCase().includes(pageViewSearch.toLowerCase()))
+                              .slice(0, 100)
+                              .map(pv => {
+                                let browser = "Unknown";
+                                const ua = pv.user_agent || "";
+                                if (ua.includes("Firefox")) browser = "Firefox 🦊";
+                                else if (ua.includes("Edg/") || ua.includes("Edge") || ua.includes("EdgA") || ua.includes("EdgiOS")) browser = "Edge 🌀";
+                                else if (ua.includes("Chrome")) browser = "Chrome 🌐";
+                                else if (ua.includes("Safari")) browser = "Safari 🧭";
+                                else if (ua.includes("Postman")) browser = "Postman 🚀";
+                                else browser = ua.slice(0, 18) + "...";
+
+                                let device = "Desktop 💻";
+                                if (/Mobi|Android|iPhone|iPad/i.test(ua)) {
+                                  device = "Mobile 📱";
+                                } else if (/Tablet/i.test(ua)) {
+                                  device = "Tablet 📟";
+                                }
+
+                                const isLive = new Date(pv.created_at) >= fiveMinsAgo;
+
+                                return (
+                                  <tr key={pv.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", background: isLive ? "rgba(34,197,94,0.015)" : "none" }}>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: pv.email ? 700 : 400, color: pv.email ? "#4ade80" : "rgba(255,255,255,0.4)" }}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                        {pv.email ? pv.email : "Guest Visitor"}
+                                        {isLive && <span className="live-indicator-dot" title="Active Online Right Now" />}
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "#60a5fa", fontFamily: "monospace" }}>{pv.page_path}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>{pv.ip_address}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>{device}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 12, color: "rgba(255,255,255,0.4)" }} title={pv.user_agent}>{browser}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>{pv.referrer || "Direct"}</td>
+                                    <td style={{ padding: "14px 16px", fontSize: 11, color: isLive ? "#22c55e" : "rgba(255,255,255,0.25)", fontWeight: isLive ? 600 : 400 }}>
+                                      {new Date(pv.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
           </main>
         </div>
       </div>
+
+      {/* ── CALLBACK MANAGEMENT MODAL ── */}
+      {callbackModal.open && callbackModal.callback && (
+        <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) setCallbackModal({ open: false, callback: null }); }}>
+          <div className="modal-box" style={{ maxWidth: 460 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <div className="modal-title" style={{ fontSize: 22 }}>MANAGE <span>LEAD CALLBACK</span></div>
+              <button className="btn-action btn-red" style={{ padding: "6px 12px" }} onClick={() => setCallbackModal({ open: false, callback: null })}>✕</button>
+            </div>
+            
+            <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 10, padding: 14, marginBottom: 18 }}>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginBottom: 4 }}>Phone number:</div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: "#f5c518" }}>{callbackModal.callback.phone}</div>
+              {callbackModal.callback.email && (
+                <>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 10, marginBottom: 4 }}>Email:</div>
+                  <div style={{ fontSize: 14, color: "white" }}>{callbackModal.callback.email}</div>
+                </>
+              )}
+              {callbackModal.callback.page_url && (
+                <>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 10, marginBottom: 4 }}>Requested From page:</div>
+                  <div style={{ fontSize: 12, color: "#60a5fa", wordBreak: "break-all" }}>{callbackModal.callback.page_url}</div>
+                </>
+              )}
+            </div>
+
+            <label className="f-label">Call Status</label>
+            <select className="f-input" value={callbackStatus} onChange={e => setCallbackStatus(e.target.value)} style={{ background: "#0d1117", color: "white" }}>
+              <option value="pending">Pending ⏳</option>
+              <option value="called">Called / Contacted 📞</option>
+              <option value="no_answer">No Answer 🔇</option>
+              <option value="completed">Completed / Converted ✅</option>
+              <option value="cancelled">Cancelled ❌</option>
+            </select>
+
+            <label className="f-label">Admin Notes (outcome, requirements, etc.)</label>
+            <textarea className="f-input" rows={4} placeholder="What did the client say?" value={callbackNotes} onChange={e => setCallbackNotes(e.target.value)} style={{ resize: "none" }} />
+
+            <label className="f-label">⏰ Schedule Callback Reminder (Optional)</label>
+            <input type="datetime-local" className="f-input" value={callbackReminder} onChange={e => setCallbackReminder(e.target.value)} />
+            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: -6, marginBottom: 20 }}>
+              If scheduled, you will receive an email notification reminder at this date/time.
+            </div>
+
+            <button className="btn-gold-full" disabled={callbackSaving} onClick={saveCallbackLead}>
+              {callbackSaving ? "Saving details..." : "💾 Save Callback Details"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ══════════════════════════════════════════════════════════════════ */}
       {/* PROJECT DETAIL MODAL                                              */}
