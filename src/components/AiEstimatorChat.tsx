@@ -16,23 +16,27 @@ interface Message {
 }
 
 interface AiEstimatorChatProps {
+  customFeatures: CustomFeature[];
   onCustomFeaturesUpdate: (features: CustomFeature[]) => void;
 }
 
-export default function AiEstimatorChat({ onCustomFeaturesUpdate }: AiEstimatorChatProps) {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "init",
-      sender: "assistant",
-      text: "Hello! I am your Vishkaraa AI Pricing Assistant. Type any custom features you want to build (e.g. 'GPS live map tracking', 'Stripe gateway integration', or 'custom chat helper'), and I will calculate the agency budget estimation for you!",
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
+export default function AiEstimatorChat({ customFeatures, onCustomFeaturesUpdate }: AiEstimatorChatProps) {
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [customFeaturesList, setCustomFeaturesList] = useState<CustomFeature[]>([]);
   
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMessages([
+      {
+        id: "init",
+        sender: "assistant",
+        text: "Hello! I am your Vishkaraa AI Pricing Assistant. Type any custom features you want to build (e.g. 'GPS live map tracking', 'Stripe gateway integration', or 'custom chat helper'), and I will calculate the agency budget estimation for you!",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }
+    ]);
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -76,7 +80,7 @@ export default function AiEstimatorChat({ onCustomFeaturesUpdate }: AiEstimatorC
 
         // Merge and update custom features
         if (Array.isArray(data.customFeatures) && data.customFeatures.length > 0) {
-          const newFeatures = [...customFeaturesList];
+          const newFeatures = [...customFeatures];
           
           data.customFeatures.forEach((feat: CustomFeature) => {
             const exists = newFeatures.some(f => f.name.toLowerCase() === feat.name.toLowerCase());
@@ -85,7 +89,7 @@ export default function AiEstimatorChat({ onCustomFeaturesUpdate }: AiEstimatorC
             }
           });
 
-          setCustomFeaturesList(newFeatures);
+          console.log("AiEstimatorChat calling onCustomFeaturesUpdate with newFeatures:", newFeatures);
           onCustomFeaturesUpdate(newFeatures);
         }
       } else {
@@ -114,7 +118,6 @@ export default function AiEstimatorChat({ onCustomFeaturesUpdate }: AiEstimatorC
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }
     ]);
-    setCustomFeaturesList([]);
     onCustomFeaturesUpdate([]);
   };
 

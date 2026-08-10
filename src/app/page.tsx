@@ -49,6 +49,7 @@ export default function Home() {
   const [isContactHighlighted, setIsContactHighlighted] = useState(false);
 
   const calculateCost = (isDiscounted = true) => {
+    console.log("calculateCost triggered. Current customFeatures state:", customFeatures);
     let priceStr = "0";
     if (estPlatform === "landing") priceStr = String(estConfig.landing_price || "15000-30000");
     else if (estPlatform === "web_app") priceStr = String(estConfig.web_app_price || "50000-80000");
@@ -1089,10 +1090,50 @@ export default function Home() {
                 </div>
 
                 {/* AI Custom Pricing Chat Assistant */}
-                <div style={{ marginTop: 24 }}>
-                  <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>4. Add Custom Features (AI Assistant)</label>
-                  <AiEstimatorChat onCustomFeaturesUpdate={setCustomFeatures} />
-                </div>
+                {estConfig.ai_enabled !== false && (
+                  <div style={{ marginTop: 24 }}>
+                    <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>4. Add Custom Features (AI Assistant)</label>
+                    <AiEstimatorChat customFeatures={customFeatures} onCustomFeaturesUpdate={(newFeatures) => { console.log("AiEstimatorChat is updating customFeatures list to:", newFeatures); setCustomFeatures(newFeatures); }} />
+                    
+                    {customFeatures.length > 0 && (
+                      <div style={{ marginTop: 16 }}>
+                        <div style={{ fontSize: 10, letterSpacing: '0.12em', color: '#f5c518', textTransform: 'uppercase', fontWeight: 800, marginBottom: 8 }}>
+                          Added Custom Modules:
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {customFeatures.map((feat, idx) => (
+                            <div key={idx} style={{
+                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                              background: 'rgba(245,197,24,0.06)', border: '1px solid rgba(245,197,24,0.15)',
+                              padding: '8px 12px', borderRadius: 8, fontSize: 11, color: 'white'
+                            }}>
+                              <div>
+                                <span style={{ fontWeight: 700 }}>{feat.name}</span>
+                                <span style={{ color: 'rgba(255,255,255,0.4)', marginLeft: 8 }}>
+                                  (₹{feat.minPrice.toLocaleString("en-IN")} – ₹{feat.maxPrice.toLocaleString("en-IN")})
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const updated = customFeatures.filter((_, i) => i !== idx);
+                                  setCustomFeatures(updated);
+                                }}
+                                style={{
+                                  background: 'transparent', border: 'none', color: '#ef4444',
+                                  fontWeight: 800, cursor: 'pointer', fontSize: 13, padding: '0 4px'
+                                }}
+                                  title="Remove custom feature"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Right Side: Total Price Display & CTA */}

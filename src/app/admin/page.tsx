@@ -96,7 +96,8 @@ export default function AdminDashboard() {
     offer_discount_pct: 0,
     show_range: true,
     price_locked: false,
-    ai_prompt: ""
+    ai_prompt: "",
+    ai_enabled: true
   });
 
   // Payment form
@@ -1625,6 +1626,22 @@ export default function AdminDashboard() {
                         These instructions guide the AI Estimator Chatbot on how to interact, price custom features, and answer customer questions.
                       </div>
                     </div>
+
+                    <div className="field" style={{ marginTop: 20 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "white", cursor: "pointer", userSelect: "none" }}>
+                        <input
+                          type="checkbox"
+                          disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                          checked={estConfig.ai_enabled !== false}
+                          onChange={e => setEstConfig({ ...estConfig, ai_enabled: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
+                        />
+                        🤖 Enable AI Pricing Chatbot on website
+                      </label>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6, marginLeft: 26 }}>
+                        If disabled, the AI Pricing Assistant Chatbot and custom features tags will be hidden from the estimator.
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1647,7 +1664,8 @@ export default function AdminDashboard() {
                         chat_price: estConfig.chat_price,
                         offer_discount_pct: estConfig.offer_discount_pct,
                         show_range: estConfig.show_range,
-                        ai_prompt: estConfig.ai_prompt
+                        ai_prompt: estConfig.ai_prompt,
+                        ai_enabled: estConfig.ai_enabled
                       })
                       .eq("id", "00000000-0000-0000-0000-000000000001");
                     if (!error) {
