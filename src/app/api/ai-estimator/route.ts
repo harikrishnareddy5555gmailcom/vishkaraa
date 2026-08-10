@@ -106,7 +106,7 @@ export async function POST(req: Request) {
     }
 
     // 2. Call Gemini API if Key is present
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
     if (apiKey) {
       try {
         const prompt = `

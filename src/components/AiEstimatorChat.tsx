@@ -59,6 +59,7 @@ export default function AiEstimatorChat({ customFeatures, onCustomFeaturesUpdate
     setMessages(prev => [...prev, userMsg]);
     setLoading(true);
 
+    let data: any = null;
     try {
       const response = await fetch("/api/ai-estimator", {
         method: "POST",
@@ -67,46 +68,84 @@ export default function AiEstimatorChat({ customFeatures, onCustomFeaturesUpdate
       });
 
       if (response.ok) {
-        const data = await response.json();
-        
-        // Add AI response message
-        const aiMsg: Message = {
-          id: `ai-${Date.now()}`,
-          sender: "assistant",
-          text: data.conversationalResponse || "Estimations compiled successfully.",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages(prev => [...prev, aiMsg]);
-
-        // Merge and update custom features
-        if (Array.isArray(data.customFeatures) && data.customFeatures.length > 0) {
-          const newFeatures = [...customFeatures];
-          
-          data.customFeatures.forEach((feat: CustomFeature) => {
-            const exists = newFeatures.some(f => f.name.toLowerCase() === feat.name.toLowerCase());
-            if (!exists) {
-              newFeatures.push(feat);
-            }
-          });
-
-          console.log("AiEstimatorChat calling onCustomFeaturesUpdate with newFeatures:", newFeatures);
-          onCustomFeaturesUpdate(newFeatures);
-        }
-      } else {
-        throw new Error("Failed to call AI Estimator API");
+        data = await response.json();
       }
     } catch (err) {
-      console.error(err);
-      const errMsg: Message = {
-        id: `err-${Date.now()}`,
-        sender: "assistant",
-        text: "Sorry, I had trouble parsing the estimate. Please try describing the custom feature again or contact our human representative directly at +91 9502008950.",
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
-      setMessages(prev => [...prev, errMsg]);
-    } finally {
-      setLoading(false);
+      console.warn("AI API endpoint unreachable, running local estimator fallback:", err);
     }
+
+    // If API endpoint is unreachable or returned non-200, use local estimation fallback
+    if (!data || !data.conversationalResponse) {
+      const text = userText.toLowerCase().trim();
+      const greetings = ["hi", "hello", "hey", "hola", "greetings", "yo", "sup", "good morning", "good afternoon", "good evening", "how are you"];
+      const isGreeting = greetings.some(g => text === g || text.startsWith(g + " "));
+
+      if (isGreeting || text.length < 3) {
+        data = {
+          conversationalResponse: "Hello! I am your Vishkaraa AI assistant. Please describe the specific custom features you want to build (e.g. 'I want user logins', 'GPS live tracking', or 'Razorpay gateway') so I can estimate the cost.",
+          customFeatures: []
+        };
+      } else {
+        const parsedFeatures: CustomFeature[] = [];
+        if (text.includes("map") || text.includes("gps") || text.includes("tracking") || text.includes("location") || text.includes("route")) {
+          parsedFeatures.push({ name: "Map API & Location Tracking", minPrice: 25000, maxPrice: 55000 });
+        }
+        if (text.includes("payment") || text.includes("stripe") || text.includes("gateway") || text.includes("billing") || text.includes("razorpay") || text.includes("upi")) {
+          parsedFeatures.push({ name: "Payment Gateway Integration", minPrice: 15000, maxPrice: 30000 });
+        }
+        if (text.includes("sms") || text.includes("otp") || text.includes("phone auth") || text.includes("firebase auth")) {
+          parsedFeatures.push({ name: "SMS Gateway & OTP Login", minPrice: 10000, maxPrice: 20000 });
+        }
+        if (text.includes("ai") || text.includes("chatbot") || text.includes("gpt") || text.includes("chatgpt") || text.includes("gemini") || text.includes("bot")) {
+          parsedFeatures.push({ name: "AI Assistant & ChatGPT API Integration", minPrice: 50000, maxPrice: 150000 });
+        }
+        if (text.includes("social") || text.includes("google login") || text.includes("apple login") || text.includes("facebook login")) {
+          parsedFeatures.push({ name: "Social Login Auth Integration", minPrice: 8000, maxPrice: 15000 });
+        }
+        if (text.includes("uber") || text.includes("delivery") || text.includes("ecommerce") || text.includes("shop") || text.includes("store") || text.includes("cart")) {
+          parsedFeatures.push({ name: "Specialized Business Workflow Scoping", minPrice: 40000, maxPrice: 90000 });
+        }
+
+        if (parsedFeatures.length === 0 && userText.length >= 4) {
+          parsedFeatures.push({ name: userText.trim(), minPrice: 15000, maxPrice: 35000 });
+        }
+
+        const breakdownList = parsedFeatures
+          .map(f => `- ${f.name}: ₹${f.minPrice.toLocaleString("en-IN")} – ₹${f.maxPrice.toLocaleString("en-IN")}`)
+          .join("\n");
+
+        data = {
+          conversationalResponse: parsedFeatures.length > 0
+            ? `I have calculated the estimate for your requirement:\n\n${breakdownList}\n\nThis feature has been added to your custom feature total!`
+            : "Could you describe what custom module you need to build (e.g. user logins, payment gateway, GPS tracking, or chat)?",
+          customFeatures: parsedFeatures
+        };
+      }
+    }
+
+    // Add AI response message
+    const aiMsg: Message = {
+      id: `ai-${Date.now()}`,
+      sender: "assistant",
+      text: data.conversationalResponse || "Estimations compiled successfully.",
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+    setMessages(prev => [...prev, aiMsg]);
+
+    // Merge and update custom features
+    if (Array.isArray(data.customFeatures) && data.customFeatures.length > 0) {
+      const newFeatures = [...customFeatures];
+      
+      data.customFeatures.forEach((feat: CustomFeature) => {
+        const exists = newFeatures.some(f => f.name.toLowerCase() === feat.name.toLowerCase());
+        if (!exists) {
+          newFeatures.push(feat);
+        }
+      });
+
+      onCustomFeaturesUpdate(newFeatures);
+    }
+    setLoading(false);
   };
 
   const handleClear = () => {
