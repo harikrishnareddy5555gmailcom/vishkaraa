@@ -1090,7 +1090,7 @@ export default function Home() {
                 </div>
 
                 {/* AI Custom Pricing Chat Assistant */}
-                {estConfig.ai_enabled !== false && (
+                {estConfig.ai_enabled_public === true && (
                   <div style={{ marginTop: 24 }}>
                     <label style={{ display: 'block', fontSize: 10, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', marginBottom: 12, fontWeight: 700 }}>4. Add Custom Features (AI Assistant)</label>
                     <AiEstimatorChat customFeatures={customFeatures} onCustomFeaturesUpdate={(newFeatures) => { console.log("AiEstimatorChat is updating customFeatures list to:", newFeatures); setCustomFeatures(newFeatures); }} />

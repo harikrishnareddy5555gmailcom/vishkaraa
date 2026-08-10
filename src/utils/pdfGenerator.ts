@@ -220,7 +220,7 @@ export function generateEstimatePDF(data: PDFData) {
   doc.setTextColor(138, 153, 173);
   doc.text("Phone: +91 9502008950", 20, y + 5);
   doc.text("Email: vishkaraaweb@gmail.com", 80, y + 5);
-  doc.text("Web: https://vishkaraa.com", 140, y + 5);
+  doc.text("Web: https://vishkaraa.vercel.app/", 140, y + 5);
 
   // Save the PDF
   doc.save(`Vishkaraa_Estimate_${Date.now()}.pdf`);

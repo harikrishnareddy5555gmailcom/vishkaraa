@@ -94,19 +94,36 @@ export default function Navbar() {
         }
 
         .nav-inner {
-          max-width: 1280px; margin: 0 auto;
-          padding: 0 32px; height: 68px;
+          max-width: 100%; margin: 0 auto;
+          padding: 0 48px; height: 68px;
           display: flex; align-items: center; justify-content: space-between;
           gap: 24px;
         }
 
         @media (max-width: 768px) {
           .nav-inner {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            grid-template-areas:
+              "brand auth"
+              "links links";
+            gap: 12px;
             padding: 12px 16px;
             height: auto;
-            flex-direction: column;
-            gap: 10px;
-            align-items: stretch;
+          }
+          .nav-brand {
+            grid-area: brand;
+            justify-self: start;
+            align-self: center;
+          }
+          .nav-auth-container {
+            grid-area: auth;
+            justify-self: end;
+            align-self: center;
+          }
+          .nav-links-scroll {
+            grid-area: links;
+            width: 100%;
           }
         }
 
@@ -279,36 +296,16 @@ export default function Navbar() {
 
       <nav className={`nav-root ${scrolled ? "scrolled" : "top"}`}>
         <div className="nav-inner">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 12 }}>
-            {/* BRAND */}
-            <Link href="/" className="nav-brand">
-              <div className="brand-logo">
-                <Image src="/logo.png" alt="Vishkaraa" width={38} height={38} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </div>
-              <div className="brand-text">
-                <span className="brand-name">VISH<span>KARAA</span></span>
-                <span className="brand-sub">Web Services</span>
-              </div>
-            </Link>
-
-            {/* AUTH BUTTONS */}
-            <div className="nav-auth-container">
-              {user ? (
-                <>
-                  <Link href="/dashboard" className="btn-dashboard">Dashboard</Link>
-                  {(role === "admin" || role === "super_admin") && (
-                    <Link href="/admin" className="btn-admin">Admin</Link>
-                  )}
-                  <button onClick={handleLogout} className="btn-logout">Logout</button>
-                </>
-              ) : (
-                <>
-                  <Link href="/login" className="btn-login">Login</Link>
-                  <Link href="/register" className="btn-register">Get Started →</Link>
-                </>
-              )}
+          {/* BRAND */}
+          <Link href="/" className="nav-brand">
+            <div className="brand-logo">
+              <Image src="/logo.png" alt="Vishkaraa" width={38} height={38} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
-          </div>
+            <div className="brand-text">
+              <span className="brand-name">VISH<span>KARAA</span></span>
+              <span className="brand-sub">Web Services</span>
+            </div>
+          </Link>
 
           {/* DYNAMIC SCROLLING NAV LINKS */}
           <div className="nav-links-scroll">
@@ -331,6 +328,24 @@ export default function Navbar() {
               <button className="nav-link" onClick={() => scrollTo("contact")}>Contact</button>
             ) : (
               <Link href="/#contact" className="nav-link">Contact</Link>
+            )}
+          </div>
+
+          {/* AUTH BUTTONS */}
+          <div className="nav-auth-container">
+            {user ? (
+              <>
+                <Link href="/dashboard" className="btn-dashboard">Dashboard</Link>
+                {(role === "admin" || role === "super_admin") && (
+                  <Link href="/admin" className="btn-admin">Admin</Link>
+                )}
+                <button onClick={handleLogout} className="btn-logout">Logout</button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className="btn-login">Login</Link>
+                <Link href="/register" className="btn-register">Get Started →</Link>
+              </>
             )}
           </div>
         </div>

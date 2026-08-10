@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Loader from "@/components/Loader";
 import Link from "next/link";
+import AiEstimatorChat from "@/components/AiEstimatorChat";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 type ProjectStage = {
@@ -97,7 +98,8 @@ export default function AdminDashboard() {
     show_range: true,
     price_locked: false,
     ai_prompt: "",
-    ai_enabled: true
+    ai_enabled_admin: true,
+    ai_enabled_public: false
   });
 
   // Payment form
@@ -1632,18 +1634,51 @@ export default function AdminDashboard() {
                         <input
                           type="checkbox"
                           disabled={estConfig.price_locked && profile.role !== "super_admin"}
-                          checked={estConfig.ai_enabled !== false}
-                          onChange={e => setEstConfig({ ...estConfig, ai_enabled: e.target.checked })}
+                          checked={estConfig.ai_enabled_admin !== false}
+                          onChange={e => setEstConfig({ ...estConfig, ai_enabled_admin: e.target.checked })}
                           style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
                         />
-                        🤖 Enable AI Pricing Chatbot on website
+                        🤖 Enable AI Pricing Chatbot inside Admin Dashboard (for testing)
                       </label>
                       <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6, marginLeft: 26 }}>
-                        If disabled, the AI Pricing Assistant Chatbot and custom features tags will be hidden from the estimator.
+                        If enabled, the interactive test chatbot will be rendered below for your private validation checks.
+                      </div>
+                    </div>
+
+                    <div className="field" style={{ marginTop: 20 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "white", cursor: "pointer", userSelect: "none" }}>
+                        <input
+                          type="checkbox"
+                          disabled={estConfig.price_locked && profile.role !== "super_admin"}
+                          checked={estConfig.ai_enabled_public === true}
+                          onChange={e => setEstConfig({ ...estConfig, ai_enabled_public: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
+                        />
+                        🌐 Enable AI Pricing Chatbot on Website Homepage (public access)
+                      </label>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6, marginLeft: 26 }}>
+                        If checked, the chatbot will be visible on your main website. Keep unchecked while testing in private.
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {estConfig.ai_enabled_admin !== false && (
+                  <div className="panel" style={{ marginBottom: 20 }}>
+                    <div className="panel-head">🤖 AI Pricing Assistant (Admin Testing Sandbox)</div>
+                    <div style={{ padding: "20px 22px" }}>
+                      <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: "0 0 16px" }}>
+                        This is a sandbox workspace for you to test the AI Pricing Assistant in private. Chat with it, adjust your prompt rules above, click <strong>Save Estimator Rates</strong>, and verify updates in real-time.
+                      </p>
+                      <AiEstimatorChat
+                        customFeatures={[]}
+                        onCustomFeaturesUpdate={(newFeatures) => {
+                          console.log("Admin sandbox custom features test:", newFeatures);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <button
                   className="btn-gold-full"
@@ -1665,7 +1700,8 @@ export default function AdminDashboard() {
                         offer_discount_pct: estConfig.offer_discount_pct,
                         show_range: estConfig.show_range,
                         ai_prompt: estConfig.ai_prompt,
-                        ai_enabled: estConfig.ai_enabled
+                        ai_enabled_admin: estConfig.ai_enabled_admin,
+                        ai_enabled_public: estConfig.ai_enabled_public
                       })
                       .eq("id", "00000000-0000-0000-0000-000000000001");
                     if (!error) {
