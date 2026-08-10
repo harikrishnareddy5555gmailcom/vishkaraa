@@ -13,8 +13,8 @@ export default function CallbackWidget() {
   const [dismissed, setDismissed] = useState(true); // Default to true on server, set to false on client if eligible
 
   useEffect(() => {
-    // Check if dismissed or submitted in localStorage (only runs on client side)
-    const hasDismissed = localStorage.getItem("vishkaraa_callback_dismissed");
+    // Check if dismissed in sessionStorage, and if submitted in localStorage
+    const hasDismissed = sessionStorage.getItem("vishkaraa_callback_dismissed");
     const hasSubmitted = localStorage.getItem("vishkaraa_callback_submitted");
 
     if (!hasDismissed && !hasSubmitted) {
@@ -29,7 +29,7 @@ export default function CallbackWidget() {
 
   const handleDismiss = () => {
     setVisible(false);
-    localStorage.setItem("vishkaraa_callback_dismissed", "true");
+    sessionStorage.setItem("vishkaraa_callback_dismissed", "true");
     setTimeout(() => setDismissed(true), 400); // Allow fade-out transition to complete
   };
 
@@ -221,6 +221,21 @@ export default function CallbackWidget() {
             right: 16px;
             bottom: 16px;
             width: calc(100% - 32px);
+            padding: 16px;
+            border-radius: 12px;
+          }
+          .cb-input-group {
+            flex-direction: column;
+            gap: 8px;
+          }
+          .cb-input {
+            width: 100% !important;
+            height: 42px;
+          }
+          .cb-btn {
+            width: 100% !important;
+            height: 42px;
+            justify-content: center;
           }
         }
       `}</style>

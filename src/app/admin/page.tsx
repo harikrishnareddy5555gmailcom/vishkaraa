@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Loader from "@/components/Loader";
@@ -43,6 +43,70 @@ async function logActivity(userId: string, action: string, details: object) {
   });
 }
 
+// ─── Browser Parser Helper ───────────────────────────────────────────────────
+
+function parseBrowser(userAgent: string): string {
+  const ua = userAgent || "";
+  if (ua.includes("PostmanRuntime") || ua.includes("Postman")) return "Postman 🚀";
+  if (ua.includes("SamsungBrowser")) return "Samsung Browser 📱";
+  if (ua.includes("UCBrowser")) return "UC Browser 🛜";
+  if (ua.includes("Vivaldi")) return "Vivaldi 🍦";
+  if (ua.includes("YaBrowser")) return "Yandex 🇷🇺";
+  if (ua.includes("DuckDuckGo")) return "DuckDuckGo 🦆";
+  if (ua.includes("FxiOS") || ua.includes("Firefox")) return "Firefox 🦊";
+  if (ua.includes("OPR/") || ua.includes("Opera") || ua.includes("OPiOS")) return "Opera ⭕";
+  if (ua.includes("Edg/") || ua.includes("Edge") || ua.includes("EdgA") || ua.includes("EdgiOS")) return "Edge 🌀";
+  if (ua.includes("CriOS") || ua.includes("Chrome")) return "Chrome 🌐";
+  if (ua.includes("MSIE") || ua.includes("Trident")) return "Internet Explorer 🏛️";
+  if (ua.includes("Safari")) return "Safari 🧭";
+  
+  // Fallback to name extraction
+  const match = ua.match(/(chrome|safari|firefox|msie|trident|opera|edge|iphone|ipad|android)/i);
+  if (match) {
+    return match[0].charAt(0).toUpperCase() + match[0].slice(1) + " 🌐";
+  }
+  return "Unknown Browser 🌐";
+}
+
+// ─── Native Web Audio Chime Synthesizer ──────────────────────────────────────
+
+function playChime() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    
+    const now = ctx.currentTime;
+    
+    // Tone 1: C5 Note
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(523.25, now);
+    gain1.gain.setValueAtTime(0.08, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.4);
+
+    // Tone 2: E5 Note
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(659.25, now + 0.15);
+    gain2.gain.setValueAtTime(0.08, now + 0.15);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.15);
+    osc2.stop(now + 0.55);
+  } catch (e) {
+    // Silently bypass browser audio restriction blockages
+  }
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function AdminDashboard() {
@@ -78,6 +142,22 @@ export default function AdminDashboard() {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [projectModalTab, setProjectModalTab] = useState("overview");
+  const [showReminderDropdown, setShowReminderDropdown] = useState(false);
+  const [toasts, setToasts] = useState<{ id: string; message: string; type: "info" | "success" | "alarm" }[]>([]);
+  const chimedRemindersRef = useRef<string[]>([]);
+
+  const showToast = useCallback((message: string, type: "info" | "success" | "alarm" = "info") => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts(prev => [...prev, { id, message, type }]);
+    
+    // Play synthesizer double-beep chime
+    playChime();
+
+    // Auto-remove toast after 5 seconds
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 5000);
+  }, []);
 
   // Search states
   const [userSearch, setUserSearch]     = useState("");
@@ -274,6 +354,7 @@ export default function AdminDashboard() {
         { event: "*", schema: "public", table: "lead_callbacks" },
         (payload) => {
           if (payload.eventType === "INSERT") {
+            showToast(`📞 New Lead Callback Requested: ${payload.new.phone}`, "success");
             setLeadCallbacks((prev) => {
               if (prev.some((c) => c.id === payload.new.id)) return prev;
               return [payload.new, ...prev];
@@ -296,6 +377,28 @@ export default function AdminDashboard() {
       supabase.removeChannel(callbacksChannel);
     };
   }, [loadAdminData]);
+
+  // Poll for scheduled reminders that become due
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = new Date();
+      leadCallbacks.forEach(c => {
+        if (
+          c.status === "pending" && 
+          c.reminder_at && 
+          new Date(c.reminder_at) <= now &&
+          !chimedRemindersRef.current.includes(c.id)
+        ) {
+          chimedRemindersRef.current.push(c.id);
+          showToast(`⏰ Call Reminder Due: Callback requested for ${c.phone}`, "alarm");
+        }
+      });
+    };
+
+    checkReminders();
+    const interval = setInterval(checkReminders, 10000);
+    return () => clearInterval(interval);
+  }, [leadCallbacks, showToast]);
 
   // ─── Actions ───────────────────────────────────────────────────────────────
 
@@ -1008,6 +1111,11 @@ export default function AdminDashboard() {
           .modal-title { font-size: 26px; }
           .totals-row { grid-template-columns: 1fr; gap: 8px; }
         }
+
+        @keyframes toast-slide-in {
+          from { transform: translateY(30px) scale(0.9); opacity: 0; }
+          to { transform: translateY(0) scale(1); opacity: 1; }
+        }
       `}</style>
 
       <div className="admin-root grid-bg">
@@ -1031,6 +1139,161 @@ export default function AdminDashboard() {
               border: '1px solid rgba(34,197,94,0.2)',
               textDecoration: 'none', marginRight: '6px'
             }}>Client Portal</Link>
+
+            {/* Reminders Alert Bell */}
+            <div style={{ position: "relative", marginRight: 12, display: "flex", alignItems: "center" }}>
+              <button 
+                onClick={() => setShowReminderDropdown(!showReminderDropdown)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontSize: 18,
+                  position: "relative",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 8,
+                  borderRadius: "50%",
+                  transition: "background 0.2s"
+                }}
+                className="reminder-bell-btn"
+                title="Callback Reminders Due"
+              >
+                🔔
+                {(() => {
+                  const dueReminders = leadCallbacks.filter(c => 
+                    c.status === "pending" && 
+                    c.reminder_at && 
+                    new Date(c.reminder_at) <= new Date()
+                  );
+                  if (dueReminders.length === 0) return null;
+                  return (
+                    <span style={{
+                      position: "absolute",
+                      top: 2,
+                      right: 2,
+                      background: "#ef4444",
+                      color: "white",
+                      fontSize: 9,
+                      fontWeight: 900,
+                      borderRadius: "50%",
+                      minWidth: 14,
+                      height: 14,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      boxShadow: "0 0 8px #ef4444",
+                      padding: "0 2px"
+                    }}>
+                      {dueReminders.length}
+                    </span>
+                  );
+                })()}
+              </button>
+
+              {/* Reminders Dropdown Card */}
+              {showReminderDropdown && (
+                <div style={{
+                  position: "absolute",
+                  top: 40,
+                  right: 0,
+                  width: 320,
+                  background: "rgba(13, 17, 23, 0.95)",
+                  backdropFilter: "blur(24px)",
+                  border: "1px solid rgba(245, 197, 24, 0.25)",
+                  borderRadius: 12,
+                  boxShadow: "0 10px 40px rgba(0, 0, 0, 0.6), 0 0 20px rgba(245, 197, 24, 0.05)",
+                  zIndex: 200,
+                  padding: 16,
+                  color: "white"
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: 8 }}>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: "#f5c518" }}>⏰ CALL REMINDERS DUE</span>
+                    <button 
+                      onClick={() => setShowReminderDropdown(false)}
+                      style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 11 }}
+                    >✕ Close</button>
+                  </div>
+
+                  {(() => {
+                    const dueReminders = leadCallbacks.filter(c => 
+                      c.status === "pending" && 
+                      c.reminder_at && 
+                      new Date(c.reminder_at) <= new Date()
+                    );
+                    if (dueReminders.length === 0) {
+                      return (
+                        <div style={{ textAlign: "center", padding: "12px 0", fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
+                          🎉 No callback reminders due right now!
+                        </div>
+                      );
+                    }
+                    return (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 240, overflowY: "auto" }}>
+                        {dueReminders.map(c => (
+                          <div key={c.id} style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 8, padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <a href={`tel:${c.phone}`} style={{ fontSize: 13, fontWeight: 700, color: "#f5c518", textDecoration: "none" }}>
+                                📞 {c.phone}
+                              </a>
+                              <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>
+                                {new Date(c.reminder_at!).toLocaleString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                              </span>
+                            </div>
+                            {c.email && (
+                              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                ✉️ {c.email}
+                              </div>
+                            )}
+                            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                              <button 
+                                onClick={() => {
+                                  setShowReminderDropdown(false);
+                                  openCallbackModal(c);
+                                }}
+                                style={{
+                                  flex: 1,
+                                  padding: "4px 8px",
+                                  border: "1px solid rgba(245,197,24,0.3)",
+                                  background: "rgba(245,197,24,0.08)",
+                                  color: "#f5c518",
+                                  borderRadius: 4,
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  cursor: "pointer"
+                                }}
+                              >
+                                Open ERP
+                              </button>
+                              <a 
+                                href={`tel:${c.phone}`}
+                                style={{
+                                  flex: 1,
+                                  textAlign: "center",
+                                  padding: "4px 8px",
+                                  border: "1px solid rgba(34,197,94,0.3)",
+                                  background: "rgba(34,197,94,0.08)",
+                                  color: "#22c55e",
+                                  borderRadius: 4,
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  textDecoration: "none",
+                                  cursor: "pointer"
+                                }}
+                              >
+                                Call Now
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
             <span className="nav-user-name" style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{profile.name || profile.email}</span>
             <button className="logout-btn" onClick={() => supabase.auth.signOut().then(() => router.push("/"))}>Logout</button>
           </div>
@@ -2214,14 +2477,8 @@ export default function AdminDashboard() {
                             </thead>
                             <tbody>
                               {uniqueList.map(v => {
-                                let browser = "Unknown";
                                 const ua = v.user_agent || "";
-                                if (ua.includes("Firefox")) browser = "Firefox 🦊";
-                                else if (ua.includes("Edg/") || ua.includes("Edge") || ua.includes("EdgA") || ua.includes("EdgiOS")) browser = "Edge 🌀";
-                                else if (ua.includes("Chrome")) browser = "Chrome 🌐";
-                                else if (ua.includes("Safari")) browser = "Safari 🧭";
-                                else if (ua.includes("Postman")) browser = "Postman 🚀";
-                                else browser = ua.slice(0, 18) + "...";
+                                let browser = parseBrowser(ua);
 
                                 let device = "Desktop 💻";
                                 if (/Mobi|Android|iPhone|iPad/i.test(ua)) {
@@ -2241,16 +2498,23 @@ export default function AdminDashboard() {
                                       </div>
                                     </td>
                                     <td style={{ padding: "14px 16px", fontSize: 13 }}>
-                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-                                        <span style={{ color: "#60a5fa", fontFamily: "monospace", fontSize: 12 }}>{v.page_paths[0]}</span>
-                                        {v.page_paths.length > 1 && (
-                                          <span 
-                                            title={v.page_paths.join(" ➔ ")} 
-                                            style={{ fontSize: 10, background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.4)", padding: "2px 6px", borderRadius: 4, cursor: "help" }}
-                                          >
-                                            +{v.page_paths.length - 1} pages
-                                          </span>
-                                        )}
+                                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                                        <span style={{ color: "#60a5fa", fontFamily: "monospace", fontSize: 12, fontWeight: 700 }}>{v.page_paths[0]}</span>
+                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                                          {v.page_paths.slice(0, 3).map((path, idx) => (
+                                            <span key={path} style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", fontFamily: "monospace" }}>
+                                              {path} {idx < v.page_paths.slice(0, 3).length - 1 && "➔"}
+                                            </span>
+                                          ))}
+                                          {v.page_paths.length > 3 && (
+                                            <span 
+                                              title={v.page_paths.join(" ➔ ")} 
+                                              style={{ fontSize: 9, background: "rgba(245,197,24,0.1)", color: "#f5c518", padding: "1px 4px", borderRadius: 3, cursor: "help", fontWeight: 700 }}
+                                            >
+                                              +{v.page_paths.length - 3} more
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
                                     </td>
                                     <td style={{ padding: "14px 16px", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>{v.ip_address}</td>
@@ -2286,14 +2550,8 @@ export default function AdminDashboard() {
                               .filter(pv => !pageViewSearch || pv.page_path?.toLowerCase().includes(pageViewSearch.toLowerCase()) || pv.ip_address?.includes(pageViewSearch) || pv.email?.toLowerCase().includes(pageViewSearch.toLowerCase()))
                               .slice(0, 100)
                               .map(pv => {
-                                let browser = "Unknown";
                                 const ua = pv.user_agent || "";
-                                if (ua.includes("Firefox")) browser = "Firefox 🦊";
-                                else if (ua.includes("Edg/") || ua.includes("Edge") || ua.includes("EdgA") || ua.includes("EdgiOS")) browser = "Edge 🌀";
-                                else if (ua.includes("Chrome")) browser = "Chrome 🌐";
-                                else if (ua.includes("Safari")) browser = "Safari 🧭";
-                                else if (ua.includes("Postman")) browser = "Postman 🚀";
-                                else browser = ua.slice(0, 18) + "...";
+                                let browser = parseBrowser(ua);
 
                                 let device = "Desktop 💻";
                                 if (/Mobi|Android|iPhone|iPad/i.test(ua)) {
@@ -2334,6 +2592,66 @@ export default function AdminDashboard() {
 
           </main>
         </div>
+      </div>
+
+      {/* Floating Real-Time Notifications Overlay */}
+      <div style={{
+        position: "fixed",
+        bottom: 24,
+        right: 24,
+        zIndex: 9999,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        maxWidth: 360,
+        pointerEvents: "none"
+      }}>
+        {toasts.map(t => (
+          <div 
+            key={t.id}
+            style={{
+              pointerEvents: "all",
+              background: t.type === "alarm" 
+                ? "linear-gradient(135deg, #ef4444, #991b1b)" 
+                : t.type === "success"
+                  ? "linear-gradient(135deg, #22c55e, #166534)"
+                  : "linear-gradient(135deg, #1e293b, #0f172a)",
+              border: `1px solid ${t.type === "alarm" ? "#fecaca" : t.type === "success" ? "#bbf7d0" : "rgba(255,255,255,0.15)"}`,
+              borderRadius: 12,
+              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.4)",
+              padding: "16px 20px",
+              color: "white",
+              fontSize: 13,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              animation: "toast-slide-in 0.35s cubic-bezier(0.16, 1, 0.3, 1)"
+            }}
+          >
+            <span style={{ fontSize: 18 }}>
+              {t.type === "alarm" ? "⏰" : t.type === "success" ? "📞" : "ℹ️"}
+            </span>
+            <div style={{ flex: 1, lineHeight: 1.4 }}>{t.message}</div>
+            <button 
+              onClick={() => setToasts(prev => prev.filter(item => item.id !== t.id))}
+              style={{
+                background: "none",
+                border: "none",
+                color: "rgba(255,255,255,0.6)",
+                cursor: "pointer",
+                fontSize: 14,
+                padding: 4,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                lineHeight: 1
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
       </div>
 
       {/* ── CALLBACK MANAGEMENT MODAL ── */}

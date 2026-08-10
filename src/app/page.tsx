@@ -49,7 +49,6 @@ export default function Home() {
   const [isContactHighlighted, setIsContactHighlighted] = useState(false);
 
   const calculateCost = (isDiscounted = true) => {
-    console.log("calculateCost triggered. Current customFeatures state:", customFeatures);
     let priceStr = "0";
     if (estPlatform === "landing") priceStr = String(estConfig.landing_price || "15000-30000");
     else if (estPlatform === "web_app") priceStr = String(estConfig.web_app_price || "50000-80000");
