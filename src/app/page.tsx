@@ -47,6 +47,8 @@ export default function Home() {
     description: ""
   });
   const [isContactHighlighted, setIsContactHighlighted] = useState(false);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactFeedback, setContactFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const calculateCost = (isDiscounted = true) => {
     let priceStr = "0";
@@ -1254,15 +1256,60 @@ export default function Home() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const res = await fetch("/api/contact", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(contactForm),
-                });
-                const successMessage = document.getElementById("success-message");
-                if (res.ok) {
-                  if (successMessage) successMessage.classList.remove("hidden");
-                  setContactForm({ name: "", email: "", phone: "", business_type: "", budget_range: "", description: "" });
+                setContactSubmitting(true);
+                setContactFeedback(null);
+
+                const payload = {
+                  name: contactForm.name.trim(),
+                  email: contactForm.email.trim(),
+                  phone: contactForm.phone.trim(),
+                  business_type: contactForm.business_type.trim(),
+                  budget_range: contactForm.budget_range.trim(),
+                  description: contactForm.description.trim(),
+                };
+
+                try {
+                  let success = false;
+                  try {
+                    const res = await fetch("/api/contact", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(payload),
+                    });
+                    if (res.ok) {
+                      success = true;
+                    }
+                  } catch (fetchErr) {
+                    console.warn("API route unavailable, trying direct database insert...", fetchErr);
+                  }
+
+                  // Fallback directly to Supabase if API endpoint was unreachable
+                  if (!success) {
+                    const { error: dbError } = await supabase.from("inquiries").insert({
+                      ...payload,
+                      status: "new"
+                    });
+                    if (dbError) {
+                      throw new Error(dbError.message || "Failed to submit inquiry");
+                    }
+                    success = true;
+                  }
+
+                  if (success) {
+                    setContactFeedback({
+                      type: 'success',
+                      message: 'Inquiry submitted successfully! We will contact you shortly.'
+                    });
+                    setContactForm({ name: "", email: "", phone: "", business_type: "", budget_range: "", description: "" });
+                  }
+                } catch (err: any) {
+                  console.error("Submission failed:", err);
+                  setContactFeedback({
+                    type: 'error',
+                    message: err?.message || 'Failed to submit inquiry. Please WhatsApp or call us directly.'
+                  });
+                } finally {
+                  setContactSubmitting(false);
                 }
               }}
               style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
@@ -1292,8 +1339,8 @@ export default function Home() {
               </div>
 
               <div className="flex flex-col sm:flex-row gap-4">
-                <button type="submit" className="btn-gold" style={{ flex: 1 }}>
-                  Submit Inquiry →
+                <button type="submit" disabled={contactSubmitting} className="btn-gold" style={{ flex: 1, opacity: contactSubmitting ? 0.7 : 1, cursor: contactSubmitting ? 'not-allowed' : 'pointer' }}>
+                  {contactSubmitting ? "Submitting Inquiry..." : "Submit Inquiry →"}
                 </button>
                 <a
                   href="https://wa.me/919502008950"
@@ -1319,13 +1366,20 @@ export default function Home() {
                 </a>
               </div>
 
-              <p id="success-message" className="hidden" style={{
-                color: '#22c55e', fontSize: 14, textAlign: 'center',
-                padding: 14, background: 'rgba(34,197,94,0.07)',
-                border: '1px solid rgba(34,197,94,0.18)', borderRadius: 10,
-              }}>
-                ✅ Inquiry submitted successfully! We will contact you shortly.
-              </p>
+              {contactFeedback && (
+                <p style={{
+                  color: contactFeedback.type === 'success' ? '#22c55e' : '#f87171',
+                  fontSize: 14,
+                  textAlign: 'center',
+                  padding: 14,
+                  background: contactFeedback.type === 'success' ? 'rgba(34,197,94,0.07)' : 'rgba(239,68,68,0.07)',
+                  border: contactFeedback.type === 'success' ? '1px solid rgba(34,197,94,0.18)' : '1px solid rgba(239,68,68,0.18)',
+                  borderRadius: 10,
+                }}>
+                  {contactFeedback.type === 'success' ? '✅ ' : '❌ '}
+                  {contactFeedback.message}
+                </p>
+              )}
             </form>
           </div>
         </div>
