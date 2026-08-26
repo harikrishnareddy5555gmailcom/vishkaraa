@@ -2318,6 +2318,22 @@ export default function AdminDashboard() {
                         If checked, the chatbot will be visible on your main website. Keep unchecked while testing in private.
                       </div>
                     </div>
+
+                    <div className="field" style={{ marginTop: 20 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "white", cursor: "pointer", userSelect: "none" }}>
+                        <input
+                          type="checkbox"
+                          disabled={profile.role !== "super_admin"}
+                          checked={estConfig.callback_service_enabled !== false}
+                          onChange={e => setEstConfig({ ...estConfig, callback_service_enabled: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
+                        />
+                        📞 Enable Public Callback Request Service (Website Widget & Resend Lead Alerts)
+                      </label>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.22)", marginTop: 6, marginLeft: 26 }}>
+                        If enabled by Super Admin, website visitors can request instant callbacks, with duplicate lead protection and instant email alerts.
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -2359,11 +2375,12 @@ export default function AdminDashboard() {
                         show_range: estConfig.show_range,
                         ai_prompt: estConfig.ai_prompt,
                         ai_enabled_admin: estConfig.ai_enabled_admin,
-                        ai_enabled_public: estConfig.ai_enabled_public
+                        ai_enabled_public: estConfig.ai_enabled_public,
+                        callback_service_enabled: estConfig.callback_service_enabled !== false
                       })
                       .eq("id", "00000000-0000-0000-0000-000000000001");
                     if (!error) {
-                      alert("✅ Estimator configuration saved successfully!");
+                      alert("✅ Estimator & system configuration saved successfully!");
                       loadAdminData();
                     } else {
                       alert("❌ " + error.message);
@@ -2531,6 +2548,64 @@ export default function AdminDashboard() {
                         📥 Export CSV
                       </button>
                     </div>
+                  </div>
+
+                  {/* Super Admin Callback Service Control Banner */}
+                  <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    background: estConfig.callback_service_enabled !== false ? "rgba(34,197,94,0.06)" : "rgba(239,68,68,0.08)",
+                    border: estConfig.callback_service_enabled !== false ? "1px solid rgba(34,197,94,0.2)" : "1px solid rgba(239,68,68,0.25)",
+                    borderRadius: 12,
+                    padding: "14px 18px",
+                    marginBottom: 20,
+                    flexWrap: "wrap",
+                    gap: 12
+                  }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ fontSize: 20 }}>{estConfig.callback_service_enabled !== false ? "🟢" : "🔴"}</span>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, color: estConfig.callback_service_enabled !== false ? "#22c55e" : "#ef4444" }}>
+                          Callback Service is {estConfig.callback_service_enabled !== false ? "ACTIVE (PUBLIC WIDGET ENABLED)" : "DISABLED (PUBLIC WIDGET PAUSED)"}
+                        </div>
+                        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)" }}>
+                          {estConfig.callback_service_enabled !== false 
+                            ? "Public visitors can request instant callbacks and duplicate checks & Resend alerts are active." 
+                            : "Public website callback popup is currently disabled and submissions are paused."}
+                        </div>
+                      </div>
+                    </div>
+
+                    {profile.role === "super_admin" ? (
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", background: "rgba(255,255,255,0.05)", padding: "6px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.12)" }}>
+                        <input
+                          type="checkbox"
+                          checked={estConfig.callback_service_enabled !== false}
+                          onChange={async (e) => {
+                            const isChecked = e.target.checked;
+                            setEstConfig({ ...estConfig, callback_service_enabled: isChecked });
+                            const { error } = await supabase
+                              .from("estimator_config")
+                              .update({ callback_service_enabled: isChecked })
+                              .eq("id", "00000000-0000-0000-0000-000000000001");
+                            if (!error) {
+                              loadAdminData();
+                            } else {
+                              alert("❌ " + error.message);
+                            }
+                          }}
+                          style={{ width: "16px", height: "16px", accentColor: "#f5c518", cursor: "pointer" }}
+                        />
+                        <span style={{ fontSize: 12, fontWeight: 800, color: "white" }}>
+                          {estConfig.callback_service_enabled !== false ? "Turn Off Service" : "Turn On Service"}
+                        </span>
+                      </label>
+                    ) : (
+                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", fontStyle: "italic" }}>
+                        🔒 Controlled by Super Admin
+                      </span>
+                    )}
                   </div>
 
                   {/* Summary Metric Cards */}
